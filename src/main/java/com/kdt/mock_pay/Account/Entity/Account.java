@@ -61,7 +61,16 @@ public class Account {
         if (amount <= 0) {
             throw new IllegalArgumentException("입금액이 0보다 커야합니다.");
         }
-        if (balance < amount){
+        balance += amount;
+        return balance;
+    }
+
+    // 결제 승인 : 잔액 차감 후 남은 잔액 반환
+    public long withdraw(long amount) {
+        if (amount <= 0) {
+            throw new IllegalArgumentException("출금액이 0보다 커야합니다.");
+        }
+        if (balance < amount) {
             throw new IllegalStateException("잔액 부족");
         }
         balance -= amount;

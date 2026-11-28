@@ -20,4 +20,9 @@ public interface AccountRepository extends JpaRepository<Account, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select a from Account a where a.id = :id")
     Optional<Account> findByIdForUpdate(@Param("id") Long id);
+
+    // 입금·결제 승인처럼 잔액을 바꿀 때 : 핀테크이용번호로 찾으면서 행 잠금
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select a from Account a where a.fintechUseNum = :fintechUseNum")
+    Optional<Account> findByFintechUseNumForUpdate(@Param("fintechUseNum") String fintechUseNum);
 }

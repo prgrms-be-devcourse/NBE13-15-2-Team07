@@ -1,4 +1,4 @@
-package com.kdt.mock_pay.global.error;
+package com.kdt.mock_pay.global.Error;
 
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
@@ -100,7 +100,7 @@ public class GlobalExceptionHandler {
 
     //[명세 외] 지원하지 않는 HTTP 메서드 -> 405
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
-    public ResponseEntity<ErrorResponse> handleMethodNotSupported(HttpMediaTypeNotSupportedException e){
+    public ResponseEntity<ErrorResponse> handleMethodNotSupported(HttpRequestMethodNotSupportedException e){
         return toResponse(ErrorCode.METHOD_NOT_ALLOWED);
     }
 

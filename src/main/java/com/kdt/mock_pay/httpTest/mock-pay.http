@@ -1,0 +1,43 @@
+### M1 통장 만들기 → 201
+POST http://localhost:8081/mock-pay/accounts
+Content-Type: application/json
+
+{"ownerName": "  용선  "}
+
+> {% client.global.set("fintechUseNum", response.body.fintechUseNum); %}
+
+### M1 이름 없음 → 400, fieldErrors.ownerName
+POST http://localhost:8081/mock-pay/accounts
+Content-Type: application/json
+
+{"ownerName": ""}
+
+### M7 입금 → 201, balance 50000
+POST http://localhost:8081/mock-pay/accounts/{{fintechUseNum}}/deposits
+Content-Type: application/json
+
+{"amount": 50000}
+
+### M7 한 번 더 → 201, balance 80000
+POST http://localhost:8081/mock-pay/accounts/{{fintechUseNum}}/deposits
+Content-Type: application/json
+
+{"amount": 30000}
+
+### M7 0원 → 400, fieldErrors.amount
+POST http://localhost:8081/mock-pay/accounts/{{fintechUseNum}}/deposits
+Content-Type: application/json
+
+{"amount": 0}
+
+### M7 번호 23자리 → 400, fieldErrors.fintechUseNum
+POST http://localhost:8081/mock-pay/accounts/12345678901234567890123/deposits
+Content-Type: application/json
+
+{"amount": 1000}
+
+### M7 없는 번호 → 404 ACCOUNT_NOT_FOUND
+POST http://localhost:8081/mock-pay/accounts/000000000000000000000000/deposits
+Content-Type: application/json
+
+{"amount": 1000}

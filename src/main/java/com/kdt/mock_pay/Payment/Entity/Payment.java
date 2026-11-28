@@ -1,8 +1,8 @@
 package com.kdt.mock_pay.Payment.Entity;
 
 import com.kdt.mock_pay.Account.Entity.Account;
-import com.kdt.mock_pay.global.error.BusinessException;
-import com.kdt.mock_pay.global.error.ErrorCode;
+import com.kdt.mock_pay.global.Error.BusinessException;
+import com.kdt.mock_pay.global.Error.ErrorCode;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -124,5 +124,9 @@ public class Payment {
         if (this.status != expected) {
             throw new BusinessException(ErrorCode.INVALID_PAYMENT_STATUS);
         }
+    }
+
+    public boolean isPending() {
+        return this.status == PaymentStatus.PENDING;
     }
 }

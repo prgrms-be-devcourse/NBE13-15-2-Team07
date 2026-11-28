@@ -1,4 +1,4 @@
-package com.kdt.mock_pay.global.error;
+package com.kdt.mock_pay.global.Error;
 
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
@@ -13,7 +13,7 @@ public enum ErrorCode {
 
     //404
     NOT_FOUND(HttpStatus.NOT_FOUND, "대상을 찾을 수 없습니다."), //[명세 외] 없는 URL
-    ACCOUNT_NOT_FOUND(HttpStatus.NOT_FOUND, "대상을 찾을 수 없습니다"), //없는 핀테크이용번호
+    ACCOUNT_NOT_FOUND(HttpStatus.NOT_FOUND, "대상을 찾을 수 없습니다."), //없는 핀테크이용번호
     PAYMENT_NOT_FOUND(HttpStatus.NOT_FOUND, "대상을 찾을 수 없습니다."), //없는 거래 ID
 
     //405 : [명세 외] 경로는 있는데 지원하지 않는 HTTP 메서드

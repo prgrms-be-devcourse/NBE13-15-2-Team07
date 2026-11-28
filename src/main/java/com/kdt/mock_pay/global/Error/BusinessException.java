@@ -1,4 +1,4 @@
-package com.kdt.mock_pay.global.error;
+package com.kdt.mock_pay.global.Error;
 
 import lombok.Getter;
 

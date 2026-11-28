@@ -1,0 +1,53 @@
+### [준비] 승인할 결제 만들기 (9,000원)
+POST http://localhost:8081/mock-pay/accounts/{{fintechUseNum}}/payments
+Content-Type: application/json
+
+{"amount": 9000, "merchantName": "김밥천국", "merchantCategoryCode": "5812",
+  "paidAt": "2026-12-03T12:30:00+09:00"}
+
+> {% client.global.set("approveTxId", response.body.transactionId); %}
+
+### M3 승인 → 200, APPROVED (잔액 80000 → 71000)
+POST http://localhost:8081/mock-pay/payments/{{approveTxId}}/approve
+
+### M3 한 번 더 → 409 INVALID_PAYMENT_STATUS (X1을 보내지 않음)
+POST http://localhost:8081/mock-pay/payments/{{approveTxId}}/approve
+
+### M3 잔액 부족(100만 원) → 200, REJECTED, rejectReason INSUFFICIENT_BALANCE
+POST http://localhost:8081/mock-pay/payments/{{bigTxId}}/approve
+
+### [준비] 우리 서버가 400을 주는 결제
+POST http://localhost:8081/mock-pay/accounts/{{fintechUseNum}}/payments
+Content-Type: application/json
+
+{"amount": 1000, "merchantName": "STUB_REJECT", "merchantCategoryCode": "5812",
+  "paidAt": "2026-12-03T13:00:00+09:00"}
+
+> {% client.global.set("rejectTxId", response.body.transactionId); %}
+
+### M3 → 200, FAILED, failureReason MERCHANT_REJECTED
+POST http://localhost:8081/mock-pay/payments/{{rejectTxId}}/approve
+
+### [준비] 우리 서버가 500을 주는 결제
+POST http://localhost:8081/mock-pay/accounts/{{fintechUseNum}}/payments
+Content-Type: application/json
+
+{"amount": 1000, "merchantName": "STUB_ERROR", "merchantCategoryCode": "5812",
+  "paidAt": "2026-12-03T13:10:00+09:00"}
+
+> {% client.global.set("errorTxId", response.body.transactionId); %}
+
+### M3 → 200, FAILED, failureReason MERCHANT_ERROR
+POST http://localhost:8081/mock-pay/payments/{{errorTxId}}/approve
+
+### [준비] 우리 서버가 응답하지 않는 결제
+POST http://localhost:8081/mock-pay/accounts/{{fintechUseNum}}/payments
+Content-Type: application/json
+
+{"amount": 1000, "merchantName": "STUB_TIMEOUT", "merchantCategoryCode": "5812",
+  "paidAt": "2026-12-03T13:20:00+09:00"}
+
+> {% client.global.set("timeoutTxId", response.body.transactionId); %}
+
+### M3 → 약 5초 뒤 200, FAILED, failureReason MERCHANT_TIMEOUT
+POST http://localhost:8081/mock-pay/payments/{{timeoutTxId}}/approve
