@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>절약 챌린지</title>
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <header id="app-header"></header>
+  <main class="container">
+    <section class="hero">
+      <div class="hero-copy">
+        <h1>같은 기간, 같은 상한선.<br>누가 더 아꼈을까?</h1>
+        <p class="muted" style="font-size:17px">같은 조건으로 시작한 사람들과 한 방에서 지출을 겨뤄요.<br>지출은 직접 입력하지 않고,<br>연결한 통장에서 승인된 결제만 자동으로 기록돼요.</p>
+        <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px">
+          <a class="btn btn-primary" href="/rooms.html" style="align-self:flex-start;min-width:240px">챌린지 둘러보기</a>
+          <span class="small muted">공개 챌린지는 로그인 없이 둘러볼 수 있어요.</span>
+        </div>
+      </div>
+      <div class="hero-art">
+        <img src="/images/mascot.png" alt="0원 팻말을 든 회색 고양이" width="360" height="360">
+      </div>
+    </section>
+
+    <section style="display:flex;flex-direction:column;gap:20px;padding:40px 0">
+      <h2 style="font-size:22px">이렇게 진행돼요</h2>
+      <ol class="steps">
+        <li><strong>결제 통장 연결</strong><span class="muted small">한 사람당 통장 1개를 연결해요.</span></li>
+        <li><strong>방 만들기·참여</strong><span class="muted small">공개 방에 들어가거나, 초대 코드로 비공개 방에 참여해요.</span></li>
+        <li><strong>결제하면 자동 기록</strong><span class="muted small">승인된 결제만 들어오고, 취소되면 함께 지워져요.</span></li>
+        <li><strong>정산과 랭킹</strong><span class="muted small">종료일 다음 날 00:01에 아낀 금액으로 순위가 나와요.</span></li>
+      </ol>
+    </section>
+
+    <section style="display:flex;flex-direction:column;gap:20px;padding-bottom:72px">
+      <h2 style="font-size:22px">기간별 상한선</h2>
+      <div class="card" style="padding:0">
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th style="padding-left:20px">기간</th><th>일수</th><th>상한선 선택지</th></tr></thead>
+            <tbody>
+              <tr><td style="padding-left:20px">1주</td><td>7일</td><td>5 · 10 · 15 · 20만 원</td></tr>
+              <tr><td style="padding-left:20px">2주</td><td>14일</td><td>10 · 20 · 30 · 40만 원</td></tr>
+              <tr><td style="padding-left:20px">4주</td><td>28일</td><td>40 · 60 · 80 · 100만 원</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer class="site-footer"><div class="container">2차 프로젝트 · 지출 절약 챌린지</div></footer>
+
+  <script type="module">
+    import { optionalLogin } from '/js/api.js';
+    import { mountHeader } from '/js/ui.js';
+    await optionalLogin();
+    mountHeader(null);
+  </script>
+</body>
+</html>

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>로그인 중 · 절약 챌린지</title>
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <!-- 카카오 로그인 성공 핸들러가 리프레시 토큰 쿠키를 심은 뒤 이 페이지로 리다이렉트한다.
+       여기서 A2(POST /api/auth/refresh)로 액세스 토큰을 받는다. 토큰은 URL에 싣지 않는다. -->
+  <main class="container" style="display:flex;justify-content:center;align-items:center;min-height:100vh">
+    <p id="msg" class="loading" role="status">로그인하고 있어요…</p>
+  </main>
+  <script type="module">
+    import { refresh, goAfterLogin } from '/js/api.js';
+    const ok = await refresh();
+    if (ok) {
+      goAfterLogin(sessionStorage.getItem('loginNext'));
+      sessionStorage.removeItem('loginNext');
+    } else {
+      location.replace('/login.html?error=failed');
+    }
+  </script>
+</body>
+</html>
