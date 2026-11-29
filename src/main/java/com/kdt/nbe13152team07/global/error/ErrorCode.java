@@ -86,6 +86,8 @@ public enum ErrorCode {
     ROOM_FULL(HttpStatus.CONFLICT, "정원이 찼습니다."),
     // 시작 전 방에서 포기 요청 -> 참여 취소를 이용해야 함
     ROOM_NOT_STARTED(HttpStatus.CONFLICT, "시작 전에는 포기할 수 없습니다. 참여 취소를 이용해 주세요."),
+    //방이 진행 중이 아님
+    ROOM_NOT_PROGRESS(HttpStatus.CONFLICT,"방이 진행 중이지 않습니다."),
     // 정산 전에 결과 및 랭킹 조회
     NOT_SETTLED_YET(HttpStatus.CONFLICT, "아직 정산 전입니다."),
     // 다른 회원이 이미 연결한 통장으로 연결할 때

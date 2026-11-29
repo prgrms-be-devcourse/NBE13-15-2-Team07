@@ -1,10 +1,15 @@
 package com.kdt.nbe13152team07.room;
 
+import com.kdt.nbe13152team07.Participation.ExpenseSummary;
 import com.kdt.nbe13152team07.Participation.Participation;
 import com.kdt.nbe13152team07.Participation.ParticipationStatus;
+import com.kdt.nbe13152team07.user.entity.User;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -25,4 +30,16 @@ public interface ParticipationRepository extends JpaRepository<Participation, Lo
     (Long roomId, ParticipationStatus status);
 
 
+    Long user(User user);
+    @Query("""
+        select new com.kdt.nbe13152team07.Participation.ExpenseSummary(
+            coalesce(sum(case when e.categoryId.id in :excludedIds then 0 else e.amount end), 0L),
+            coalesce(sum(case when e.categoryId.id in :excludedIds then e.amount else 0 end), 0L)
+        )
+        from Expense e
+        where e.participationId = :participation
+          and e.canceledAt is null
+        """)
+    ExpenseSummary summarize(@Param("participation") Participation participation,
+                             @Param("excludedIds") Collection<Long> excludedIds);
 }

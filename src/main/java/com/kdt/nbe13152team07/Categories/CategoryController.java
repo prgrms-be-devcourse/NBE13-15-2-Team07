@@ -1,9 +1,10 @@
 package com.kdt.nbe13152team07.Categories;
 
+import com.kdt.nbe13152team07.global.security.LoginUser;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.data.domain.Pageable;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.net.URI;
@@ -25,32 +26,33 @@ public class CategoryController {
 
     //[명세외] id로 카테고리 조회
     @GetMapping("/{categoryId}")
-    public CategoryResponse getMenuById(@PathVariable("categoryId") Long id){
-        return categoryService.findOne(id);
+    public ResponseEntity<CategoryResponse> getMenuById(@PathVariable("categoryId") Long id){
+        return ResponseEntity.ok(categoryService.findOne(id));
     }
 
     //[명세외] 카테고리 추가
     @PostMapping
-    public ResponseEntity<CategoryResponse> create(@Valid @RequestBody CategoryCURequest Request){
-        CategoryResponse res=categoryService.create(Request);
+    public ResponseEntity<CategoryResponse> create(@AuthenticationPrincipal LoginUser loginUser, @Valid @RequestBody CategoryCURequest Request){
+        CategoryResponse res=categoryService.create(loginUser.role(),Request);
         URI location=URI.create("/api/categories/"+res.id());
         return ResponseEntity.created(location).body(res);
     }
     //[명세외] 카테고리 변경
     @PutMapping("/{categoryId}")
-    public CategoryResponse update(@PathVariable("categoryId") Long id,@Valid @RequestBody CategoryCURequest request){
-        return this.categoryService.update(id,request);
+    public ResponseEntity<CategoryResponse> update(@AuthenticationPrincipal LoginUser loginUser,@PathVariable("categoryId") Long id,@Valid @RequestBody CategoryCURequest request){
+        CategoryResponse response=this.categoryService.update(loginUser.role(),id,request);
+        return ResponseEntity.ok(response);
     }
     //[명세외]카테고리 삭제
     @DeleteMapping("/{categoryId}")
-    public ResponseEntity<Void> delete(@PathVariable("categoryId") Long id){
-        this.categoryService.delete(id);
+    public ResponseEntity<Void> delete(@AuthenticationPrincipal LoginUser loginUser,@PathVariable("categoryId") Long id){
+        this.categoryService.delete(loginUser.role(),id);
         return ResponseEntity.noContent().build();
     }
     //[명세외] code로 카테고리 찾기
     @GetMapping("/code")
-    public List<CategoryResponse> getByCode(@RequestParam String code){
-        return this.categoryService.findByCode(code);
+    public ResponseEntity<List<CategoryResponse>> getByCode(@RequestParam String code){
+        return ResponseEntity.ok(this.categoryService.findByCode(code));
     }
 
 

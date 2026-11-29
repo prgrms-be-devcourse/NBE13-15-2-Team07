@@ -4,6 +4,7 @@ import com.kdt.nbe13152team07.global.config.CacheNames;
 import com.kdt.nbe13152team07.global.error.BusinessException;
 import com.kdt.nbe13152team07.global.error.ErrorCode;
 import com.kdt.nbe13152team07.room.RoomRepository;
+import com.kdt.nbe13152team07.user.entity.Role;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
@@ -22,9 +23,16 @@ public class CategoryService {
     this.categoriesRepository=categoriesRepository;
         this.roomRepository = roomRepository;
 }
+    private Boolean RoleCheck(Role role){
+        return role.equals(Role.ADMIN);
+    }
     @CacheEvict(cacheNames=CacheNames.CATEGORIES,allEntries = true)
     @Transactional
-    public CategoryResponse create(CategoryCURequest request){
+    public CategoryResponse create(Role role,CategoryCURequest request){
+        //계정 권한이 ADMIN인지 확인
+        if(!RoleCheck(role)){
+            throw new BusinessException(ErrorCode.FORBIDDEN);
+        }
         Categories category=new Categories(request.code(),request.name(),request.excludable());
         categoriesRepository.save(category);
         return toResponse(category);
@@ -32,7 +40,11 @@ public class CategoryService {
 
     @Transactional
     @CacheEvict(cacheNames= CacheNames.CATEGORIES,allEntries = true)
-    public CategoryResponse  update(Long categoryId,CategoryCURequest request) {
+    public CategoryResponse  update(Role role,Long categoryId,CategoryCURequest request) {
+        //계정 권한이 ADMIN인지 확인
+        if(!RoleCheck(role)){
+            throw new BusinessException(ErrorCode.FORBIDDEN);
+        }
         Categories category = categoriesRepository.findById(categoryId).orElseThrow(() -> new BusinessException(ErrorCode.CATEGORY_NOT_FOUND));
         category.setName(request.name());
         category.setCode(request.code());
@@ -71,7 +83,11 @@ public class CategoryService {
 
     @CacheEvict(cacheNames=CacheNames.CATEGORIES,allEntries = true)
     @Transactional
-    public void delete(Long categoryId) {
+    public void delete(Role role,Long categoryId) {
+        //계정 권한이 ADMIN인지 확인
+        if(!RoleCheck(role)){
+            throw new BusinessException(ErrorCode.FORBIDDEN);
+        }
        Categories category = categoriesRepository.findById(categoryId).orElseThrow(() -> new BusinessException(ErrorCode.CATEGORY_NOT_FOUND));
         if (roomRepository.existsByExcludedCategoryId(categoryId)) {
             throw new BusinessException(ErrorCode.CategoryInUseException);
