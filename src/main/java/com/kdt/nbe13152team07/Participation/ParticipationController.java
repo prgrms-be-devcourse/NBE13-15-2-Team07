@@ -21,7 +21,7 @@ import java.util.List;
 public class ParticipationController {
     private final ParticipationService participationService;
     @Autowired
-    public ParticipationController(ParticipationService participationService, ExpenseService expenseService) {
+    public ParticipationController(ParticipationService participationService) {
         this.participationService = participationService;
     }
     //P1 userId에 따른 대시보드 출력
