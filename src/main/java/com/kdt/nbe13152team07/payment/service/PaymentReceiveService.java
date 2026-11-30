@@ -1,7 +1,9 @@
 package com.kdt.nbe13152team07.payment.service;
 
 import com.kdt.nbe13152team07.Categories.Categories;
+import com.kdt.nbe13152team07.Expense.Expense;
 import com.kdt.nbe13152team07.Expense.ExpenseCancelResult;
+import com.kdt.nbe13152team07.Expense.ExpenseRepository;
 import com.kdt.nbe13152team07.Expense.ExpenseService;
 import com.kdt.nbe13152team07.Expense.RecordPaymentCommand;
 import com.kdt.nbe13152team07.Participation.Participation;
@@ -40,6 +42,10 @@ public class PaymentReceiveService {
     private final ParticipationRepository participationRepository;
     private final CategoryClassifier categoryClassifier;
     private final ExpenseService expenseService;
+    // [추가: X2] 취소할 지출이 어느 방 것인지(종료일) 알기 위해 "읽기만" 함
+    //        팀 약속: 다른 주제의 데이터는 그 주제의 Service·Repository로 읽을 수 있고, 엔티티 수정은 금지
+    //        → 실제 취소(canceled_at 기록)는 그대로 ExpenseService.cancelByPaymentTx(재영님)에 맡김
+    private final ExpenseRepository expenseRepository;
     // [추가] 현재 시각은 LocalDateTime.now() 대신 Clock으로 구함 (팀 규칙, ClockConfig의 Asia/Seoul 빈)
     //        → 서버 시간대가 UTC여도 한국 시각 기준, 테스트에서 Clock.fixed(...)로 시각 고정 가능
     private final Clock clock;
@@ -49,12 +55,14 @@ public class PaymentReceiveService {
                                  ParticipationRepository participationRepository,
                                  CategoryClassifier categoryClassifier,
                                  ExpenseService expenseService,
+                                 ExpenseRepository expenseRepository,   // [추가: X2]
                                  Clock clock) {   // [추가] Clock 주입
         this.receiptStore = receiptStore;
         this.paymentLinkRepository = paymentLinkRepository;
         this.participationRepository = participationRepository;
         this.categoryClassifier = categoryClassifier;
         this.expenseService = expenseService;
+        this.expenseRepository = expenseRepository;   // [추가: X2]
         this.clock = clock;   // [추가]
     }
 
@@ -119,28 +127,49 @@ public class PaymentReceiveService {
     }
 
     // X2 승인 취소 수신
-    // 통장·참여·카테고리는 승인 때 이미 확인했으므로 txId만으로 지출 쪽에 취소를 맡긴다
+    // 통장·참여·카테고리는 승인 때 이미 확인했으므로 txId만으로 처리한다
+    // 응답 정리: 정상 취소 200 CANCELED / 기록 없는 거래 200 NOT_RECORDED / 종료일 24:00 이후 409 CHALLENGE_ENDED
     @Transactional
     public PaymentReceiptResponse cancel(String txId) {
 
-        // ① 중복 확인: 승인과 다른 키(payment:cancel:)를 써서 승인 결과에 막히지 않음
+        // [수정] ① 중복 확인: 승인과 다른 키(payment:cancel:)를 써서 승인 결과에 막히지 않음
+        //    X1과 같게, 이미 처리된 취소면 첫 응답 내용 그대로 + result만 DUPLICATE
         if (!receiptStore.tryStart(Type.CANCEL, txId)) {
             return receiptStore.findResult(Type.CANCEL, txId)
+                    .map(PaymentReceiptResponse::asDuplicate)
                     .orElseGet(() -> PaymentReceiptResponse.ignored(txId, ReceiptResult.DUPLICATE));
         }
 
         try {
-            // ② 지출 취소 요청 (3번 담당: canceled_at 기록)
+            // [추가] ② 기록된 적 없는 거래 → 200 NOT_RECORDED (명세: "200 NOT_RECORDED (망취소에도 사용)")
+            //    - 승인 때 무시된 결제(미연결 통장, 진행 중 방 없음, 기간 밖)라 지출이 없음
+            //    - 망취소: 승인 요청이 우리 서버에 도착하지 못했는데 mock-pay가 취소를 보낸 경우
+            //    (전에는 이 경우도 CANCELED로 응답했음)
+            Expense expense = expenseRepository.findByPaymentTxId(txId);   // 없으면 null (재영님 Repository 반환형)
+            if (expense == null) {
+                return saveCancel(txId, PaymentReceiptResponse.ignored(txId, ReceiptResult.NOT_RECORDED));
+            }
+
+            // [추가] ③ 종료일 24:00(= 다음 날 00:00)부터는 409 CHALLENGE_ENDED (명세: "종료일 24:00 이후 취소는 409")
+            //    방 상태로 판단하지 않는 이유: IN_PROGRESS → SETTLING으로 바꾸는 스케줄러가 아직 없어서
+            //    종료일이 지나도 방이 IN_PROGRESS로 남아 있음 → 날짜로 직접 비교
+            //    예외라서 아래 catch에서 깃발이 지워짐 → 재시도해도 다시 409 (결과가 같으니 문제없음)
+            if (isChallengeEnded(expense.getParticipationId().getRoom())) {
+                throw new BusinessException(ErrorCode.CHALLENGE_ENDED);
+            }
+
+            // ④ 실제 취소는 지출 담당(재영님)에게: canceled_at 기록
             ExpenseCancelResult result = expenseService.cancelByPaymentTx(txId);
 
-            // ③ 결과 → 응답 코드
+            // [수정] ⑤ 결과 → 응답 코드
             PaymentReceiptResponse response = switch (result) {
-                // 승인 때 무시돼서 지출이 없는 결제도 mock-pay 입장에서는 취소 완료로 응답
-                case CANCELED, NOT_FOUND -> PaymentReceiptResponse.canceled(txId);
+                case CANCELED -> PaymentReceiptResponse.canceled(txId);
+                // ②에서 이미 걸러서 보통은 오지 않음. 그 사이 지출이 지워진 경우 대비
+                case NOT_FOUND -> PaymentReceiptResponse.ignored(txId, ReceiptResult.NOT_RECORDED);
+                // ③을 통과했으니 종료 전인데, 방이 진행 중이 아닌 경우 (예: 인원 부족으로 DELETED된 방)
                 case ALREADY_SETTLED -> PaymentReceiptResponse.ignored(txId, ReceiptResult.IGNORED_ALREADY_SETTLED);
             };
-            receiptStore.saveResult(Type.CANCEL, txId, response);
-            return response;
+            return saveCancel(txId, response);
 
         } catch (RuntimeException e) {
             receiptStore.release(Type.CANCEL, txId);   // 깃발을 지워야 mock-pay 재시도가 다시 처리됨
@@ -168,8 +197,23 @@ public class PaymentReceiveService {
                 && !paidDate.isAfter(room.getEndDate());
     }
 
+    // [추가: X2] 지금이 "종료일 다음 날 00:00" 이후인가 (= 종료일 24:00이 지났는가)
+    //    결제 시각이 아니라 "취소가 들어온 지금"이 기준 (X2는 본문이 없어서 취소 시각 = 수신 시각)
+    //    예) 종료일 3/7 → 3/7 23:59:59 취소는 통과, 3/8 00:00:00 취소부터 409
+    private boolean isChallengeEnded(Room room) {
+        LocalDateTime endExclusive = room.getEndDate().plusDays(1).atStartOfDay();
+        return !LocalDateTime.now(clock).isBefore(endExclusive);
+    }
+
+    // X1 결과 저장 (승인 키 payment:approve:)
     private PaymentReceiptResponse save(String txId, PaymentReceiptResponse response) {
         receiptStore.saveResult(Type.APPROVE, txId, response);
+        return response;
+    }
+
+    // [추가: X2] X2 결과 저장 (취소 키 payment:cancel:) — save()는 APPROVE로 고정이라 따로 만듦
+    private PaymentReceiptResponse saveCancel(String txId, PaymentReceiptResponse response) {
+        receiptStore.saveResult(Type.CANCEL, txId, response);
         return response;
     }
 }
