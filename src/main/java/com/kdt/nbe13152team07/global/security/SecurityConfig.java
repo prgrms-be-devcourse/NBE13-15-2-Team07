@@ -1,5 +1,6 @@
 package com.kdt.nbe13152team07.global.security;
 
+import com.kdt.nbe13152team07.payment.security.ApiKeyAuthFilter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -20,6 +21,7 @@ public class SecurityConfig {
     private final JwtProvider jwtProvider;                          // JWT 필터를 만들 때 넘김
     private final JwtEntryPoint jwtEntryPoint;                      // 401 담당 (인증 없음, 만료, 위조)
     private final JwtAccessDeniedHandler jwtAccessDeniedHandler;    // 403 담당 (role 부족)
+    private final ApiKeyAuthFilter apiKeyAuthFilter;                // 결제 서버 API 키 검사
 
     // API 요청에 적용되는 보안 filterChain
     @Bean       // -> 반환한 체인을 Spring Security가 모든 요청에 적용
@@ -54,6 +56,10 @@ public class SecurityConfig {
                 .addFilterBefore(new JwtAuthenticationFilter(jwtProvider),
                         UsernamePasswordAuthenticationFilter.class)
 
+                // 결제 서버 API 키 필터 : /api/external/**만 검사, 키가 틀리면 필터가 직접 401(INVALID_API_KEY) 응답
+                .addFilterBefore(apiKeyAuthFilter,
+                        UsernamePasswordAuthenticationFilter.class)
+
                 // 경로 규칙 : 위에서부터 검사해서 처음 맞는 규칙 하나만 적용
                 // * : 한 단계만, ** : 여러 단계 전부
                 .authorizeHttpRequests(auth -> auth
@@ -66,7 +72,7 @@ public class SecurityConfig {
                         // 카테고리 목록
                         .requestMatchers(HttpMethod.GET, "/api/categories").permitAll()
                         // 결제 서버가 보내는 결제, 취소 요청
-                        .requestMatchers("/api/external/**").permitAll()
+                        .requestMatchers("/api/external/**").hasRole("PAYMENT_SERVER")
                         // 관리자만
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         // 나머지는 로그인 필요
