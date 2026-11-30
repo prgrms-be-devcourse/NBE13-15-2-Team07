@@ -112,7 +112,6 @@ public class RoomService {
         if (!user.canJoin(LocalDate.now(clock))) {
             throw new BusinessException(ErrorCode.REJOIN_NOT_ALLOWED_YET);
         }
-        // TODO (Redis 후): 사용자 락 lock:user:{userId}
 
         // ===== 저장 =====
 
@@ -240,7 +239,7 @@ public class RoomService {
         if (memberCount >= room.getMaxMembers()) {
             throw new BusinessException(ErrorCode.ROOM_FULL);
         }
-        // TODO (Redis 후): 방 락 lock:room:{roomId} + 사용자 락 lock:user:{userId}
+
 
         // ===== 저장 =====
         Participation participation = new Participation(user, room, LocalDateTime.now(clock));
