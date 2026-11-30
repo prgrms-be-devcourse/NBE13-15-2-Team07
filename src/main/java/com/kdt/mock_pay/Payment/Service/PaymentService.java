@@ -13,6 +13,7 @@ import com.kdt.mock_pay.Payment.Entity.RejectReason;
 import com.kdt.mock_pay.global.Util.DateTimes;
 import com.kdt.mock_pay.global.Util.PageResponse;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -34,6 +35,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class PaymentService {
@@ -133,7 +135,32 @@ public class PaymentService {
         deliveryRepository.save(Delivery.failure(payment, DeliveryEventType.APPROVE, DeliveryTrigger.USER,
                 response.failureReason(), response.httpCode(), response.result(),
                 requestedAt, response.isTimeout() ? null : respondedAt));   // 타임아웃이면 응답 시각 없음
-        // TODO 7단계 : 타임아웃이면 망취소(X2) 1회
+        // 4xx·5xx는 우리 서버가 "처리 안 함"을 응답으로 알려 준 것 → 망취소 불필요
+        // 타임아웃만 결과를 모르니 되돌림
+        if (response.isTimeout()) {
+            netCancel(payment);
+        }
+    }
+
+    // 망취소 : X1 타임아웃 직후 X2를 1회 전송 (결제는 FAILED 그대로, 잔액도 그대로)
+    private void netCancel(Payment payment) {
+        LocalDateTime requestedAt = DateTimes.now(clock);
+        MerchantResponse response = merchantClient.sendCanceled(payment.getTransactionId());
+        LocalDateTime respondedAt = DateTimes.now(clock);
+
+        if (response.isSuccess()) {
+            // CANCELED(우리 서버에 남아 있던 기록 삭제) 또는 NOT_RECORDED(남은 기록 없음)
+            deliveryRepository.save(Delivery.success(payment, DeliveryEventType.CANCEL, DeliveryTrigger.NET_CANCEL,
+                    response.httpCode(), response.result(), requestedAt, respondedAt));
+            log.info("Net cancel done. txId={}, result={}", payment.getTransactionId(), response.result());
+            return;
+        }
+
+        // 망취소까지 실패 : 우리 서버에 기록이 남았을 수 있음 → 기록으로 남겨 수동 확인
+        deliveryRepository.save(Delivery.failure(payment, DeliveryEventType.CANCEL, DeliveryTrigger.NET_CANCEL,
+                response.failureReason(), response.httpCode(), response.result(),
+                requestedAt, response.isTimeout() ? null : respondedAt));
+        log.warn("Net cancel failed. Merchant may still have the record. txId={}", payment.getTransactionId());
     }
 
     // M6 : 결제 내역 (from~to 하루 전체 포함, 결제 시각 내림차순)
@@ -159,5 +186,42 @@ public class PaymentService {
         Page<PaymentResponse> page = paymentRepository.findHistory(account, start, end, pageOnly)
                 .map(PaymentResponse::from);
         return PageResponse.from(page);
+    }
+
+    // M5 : 승인 취소 → X2 전송 → 2xx면 CANCELED + 환불, 실패면 APPROVED 유지 + 502
+    // noRollbackFor : 502를 던져도 호출 기록(mock_delivery)은 남겨야 해서 롤백하지 않음
+    @Transactional(noRollbackFor = BusinessException.class)
+    public PaymentResponse cancel(String transactionId) {
+        // 1. 결제 잠금 조회, APPROVED가 아니면 X2를 보내기 전에 409
+        Payment payment = paymentRepository.findByTransactionIdForUpdate(transactionId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.PAYMENT_NOT_FOUND));
+        if (!payment.isApproved()) {
+            throw new BusinessException(ErrorCode.INVALID_PAYMENT_STATUS);
+        }
+
+        // 2. 통장 잠금 조회 (승인과 같은 순서 : 결제 → 통장)
+        Account account = accountRepository.findByIdForUpdate(payment.getAccount().getId())
+                .orElseThrow(() -> new BusinessException(ErrorCode.ACCOUNT_NOT_FOUND));
+
+        // 3. 우리 서버로 X2 전송
+        LocalDateTime requestedAt = DateTimes.now(clock);
+        MerchantResponse response = merchantClient.sendCanceled(transactionId);
+        LocalDateTime respondedAt = DateTimes.now(clock);
+
+        // 4-1. 성공 : 취소 + 환불 + 원장 + 호출 기록
+        if (response.isSuccess()) {
+            payment.cancel(respondedAt);
+            long balanceAfter = account.deposit(payment.getAmount());
+            ledgerRepository.save(Ledger.refund(payment, balanceAfter, respondedAt));
+            deliveryRepository.save(Delivery.success(payment, DeliveryEventType.CANCEL, DeliveryTrigger.USER,
+                    response.httpCode(), response.result(), requestedAt, respondedAt));
+            return PaymentResponse.from(payment);
+        }
+
+        // 4-2. 실패 : 결제·잔액은 그대로, 호출 기록만 남기고 502
+        deliveryRepository.save(Delivery.failure(payment, DeliveryEventType.CANCEL, DeliveryTrigger.USER,
+                response.failureReason(), response.httpCode(), response.result(),
+                requestedAt, response.isTimeout() ? null : respondedAt));
+        throw new BusinessException(ErrorCode.CANCEL_NOT_DELIVERED);
     }
 }

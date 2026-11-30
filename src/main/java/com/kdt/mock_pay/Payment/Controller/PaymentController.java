@@ -61,4 +61,13 @@ public class PaymentController {
             String transactionId) {
         return paymentService.approve(transactionId);
     }
+
+    // M5 : 승인 취소 → 200 CANCELED, X2 실패면 502 CANCEL_NOT_DELIVERED
+    @PostMapping("/payments/{transactionId}/cancel")
+    public PaymentResponse cancel(
+            @PathVariable
+            @Pattern(regexp = "tx_\\d{8}_[A-Z0-9]{8}", message = "거래 ID 형식이 올바르지 않습니다.")
+            String transactionId) {
+        return paymentService.cancel(transactionId);
+    }
 }

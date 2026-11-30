@@ -18,28 +18,37 @@ public class MerchantClient {
 
     private final RestClient merchantRestClient;
 
-    // X1 : 승인 결제 전송 (재시도 없음)
+    // X1 : 승인 결제 전송
     public MerchantResponse sendApproved(ApprovedPaymentPayload payload) {
+        RestClient.RequestHeadersSpec<?> request = merchantRestClient.post()
+                .uri("/api/external/payments")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(payload);
+        return execute(request, "X1", payload.transactionId());
+    }
+
+    // X2 : 승인 취소 전송 (본문 없음) — M5 취소, 타임아웃 망취소에서 사용
+    public MerchantResponse sendCanceled(String transactionId) {
+        RestClient.RequestHeadersSpec<?> request = merchantRestClient.post()
+                .uri("/api/external/payments/{transactionId}/cancel", transactionId);
+        return execute(request, "X2", transactionId);
+    }
+
+    // 공통 : 호출하고 응답을 MerchantResponse로 정리 (재시도 없음)
+    private MerchantResponse execute(RestClient.RequestHeadersSpec<?> request, String api, String transactionId) {
         try {
-            return merchantRestClient.post()
-                    .uri("/api/external/payments")
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(payload)
-                    // exchange : 4xx·5xx도 예외로 던지지 않고 직접 상태 코드를 읽음
-                    .exchange((request, response) -> MerchantResponse.of(
-                            response.getStatusCode().value(),
-                            readBody(response)));
+            return request.exchange((req, response) -> MerchantResponse.of(
+                    response.getStatusCode().value(),
+                    readBody(response)));
         } catch (ResourceAccessException e) {
-            // 연결 실패, 연결 3초·응답 5초 초과
-            log.warn("X1 timeout or connection failure. txId={}", payload.transactionId(), e);
+            log.warn("{} timeout or connection failure. txId={}", api, transactionId, e);
             return MerchantResponse.timeout();
         } catch (RestClientException e) {
-            log.error("X1 call failed. txId={}", payload.transactionId(), e);
+            log.error("{} call failed. txId={}", api, transactionId, e);
             return MerchantResponse.of(500, null);
         }
     }
 
-    // 본문이 비었거나 JSON이 아니어도 실패로 만들지 않음 (상태 코드만으로 판단 가능)
     private MerchantResponseBody readBody(RestClient.RequestHeadersSpec.ConvertibleClientHttpResponse response) {
         try {
             return response.bodyTo(MerchantResponseBody.class);

@@ -129,4 +129,6 @@ public class Payment {
     public boolean isPending() {
         return this.status == PaymentStatus.PENDING;
     }
+
+    public boolean isApproved() { return this.status == PaymentStatus.APPROVED; }
 }
