@@ -28,7 +28,7 @@ public class ResultService {
 private final RoomRepository roomRepository;
 private final ParticipationRepository participationRepository;
 private final ChallengeResultRepository challengeResultRepository;
-private Clock clock;
+private final Clock clock;
 
     @Autowired
     public ResultService(RoomRepository roomRepository, ParticipationRepository participationRepository, ChallengeResultRepository challengeResultRepository, Clock clock) {
