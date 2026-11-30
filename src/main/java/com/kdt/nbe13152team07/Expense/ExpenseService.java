@@ -41,7 +41,7 @@ public class ExpenseService {
             return expenseRepository.findByPaymentTxId(command.paymentTxId()).getId();
         }
         //새 주문 처리 생성
-        Participation participation=participationRepository.findByActiveUserId(command.participationId()).orElseThrow(()->new BusinessException(ErrorCode.PARTICIPATION_NOT_FOUND));
+        Participation participation=participationRepository.findById(command.participationId()).orElseThrow(()-> new BusinessException(ErrorCode.PARTICIPATION_NOT_FOUND));
         RoomStatus status=participation.getRoom().getStatus();
         //방이 챌린지를 진행 중에만 기록을 남김
         if(status.equals(RoomStatus.IN_PROGRESS)) {
