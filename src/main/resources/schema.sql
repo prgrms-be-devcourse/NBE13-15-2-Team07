@@ -69,16 +69,16 @@ CREATE TABLE room
     start_date   DATE        NOT NULL,
     end_date     DATE        NOT NULL,                -- 서버 계산: start_date + 기간 일수 - 1
     visibility   VARCHAR(20) NOT NULL,                -- PUBLIC / PRIVATE
-    invite_code  CHAR(6)     COLLATE utf8mb4_bin,   -- 대문자·숫자 6자리 (입력값은 서버에서 대문자로 변환)
+    invite_code  CHAR(8)     COLLATE utf8mb4_bin,   -- 대문자·숫자 6자리 (...)   ← "8자리"로
     max_members  INT         NOT NULL,
-    status       VARCHAR(20) NOT NULL,                -- RECRUITING / IN_PROGRESS / SETTLING / SETTLED / CANCELED
+    status       VARCHAR(20) NOT NULL,                -- ... / SETTLED / CANCELED  ← "DELETED"로
     created_at   DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT pk_room             PRIMARY KEY (id),
     CONSTRAINT uk_room_invite_code UNIQUE (invite_code),
     CONSTRAINT ck_room_period      CHECK (end_date >= start_date),
     CONSTRAINT ck_room_budget      CHECK (budget_limit > 0),
     CONSTRAINT ck_room_members     CHECK (max_members BETWEEN 2 AND 50),
-    CONSTRAINT ck_room_invite_code CHECK (invite_code REGEXP '^[A-Z0-9]{6}$'),   -- bin이라 소문자는 거부됨
+    CONSTRAINT ck_room_invite_code CHECK (invite_code REGEXP '^[A-Z0-9]{8}$'),   -- bin이라 소문자는 거부됨
     INDEX idx_room_status_start (status, start_date)  -- 상태 전환 스케줄러, 공개 방 목록용
 ) ENGINE = InnoDB;
 
