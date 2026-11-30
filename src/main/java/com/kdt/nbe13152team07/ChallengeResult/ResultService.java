@@ -42,7 +42,7 @@ private final Clock clock;
     public void closeRoom(){
         List<Room> roomList=roomRepository.findAllByEndDate(LocalDate.now(clock).minusDays(1));
         for(Room room: roomList){
-            room.settled();
+            room.settling();
         }
     }
     @Transactional
