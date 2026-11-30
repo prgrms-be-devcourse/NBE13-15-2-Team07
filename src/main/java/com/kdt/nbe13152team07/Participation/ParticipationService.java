@@ -1,11 +1,10 @@
 package com.kdt.nbe13152team07.Participation;
 
-import com.kdt.nbe13152team07.global.config.ClockConfig;
+import com.kdt.nbe13152team07.Expense.ExpenseRepository;
 import com.kdt.nbe13152team07.global.error.BusinessException;
 import com.kdt.nbe13152team07.global.error.ErrorCode;
 import com.kdt.nbe13152team07.room.ParticipationRepository;
 import com.kdt.nbe13152team07.room.Room;
-import com.kdt.nbe13152team07.room.RoomRepository;
 import com.kdt.nbe13152team07.room.RoomStatus;
 import com.kdt.nbe13152team07.user.entity.User;
 import com.kdt.nbe13152team07.user.repository.UserRepository;
@@ -16,7 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.OffsetDateTime;
+import java.time.temporal.ChronoUnit;
 
 @Service
 public class ParticipationService {
@@ -64,9 +63,30 @@ public class ParticipationService {
             throw new BusinessException(ErrorCode.ROOM_NOT_RECRUITING);
         }
     }
+    @Transactional(readOnly = true)
+    public DashBoardResponse dashBoardResponse(Long userId){
+        //participation 찾기
+       Participation participation=participationRepository.findByActiveUserId(userId).orElseThrow(()->new BusinessException(ErrorCode.PARTICIPATION_NOT_FOUND));
+       Room room=participation.getRoom();
+       //방의 상태 처리
+       if(!room.getStatus().equals(RoomStatus.IN_PROGRESS)){
+          throw new BusinessException(ErrorCode.ROOM_NOT_PROGRESS);
+       }
+       int limitAmount=room.getBudgetLimit();
+       ExpenseSummary summary=participationRepository.summarize(participation,room.getExcludedCategoryIds());
+       int amount=limitAmount-summary.usedAmount();
+       Long leftDays= ChronoUnit.DAYS.between(room.getEndDate(),LocalDate.now(clock))+1;
+       Long recommendAmount=0L;
+       if(leftDays!=0 && amount>=0){
+           recommendAmount=amount/leftDays;
+       }
+       return new DashBoardResponse(summary.usedAmount(),summary.excludedAmount(),amount,leftDays,recommendAmount);
+
+    }
     private ParticipationResponse toResponse(Participation participation,LocalDate date){
         return new ParticipationResponse(participation.getId(),participation.getRoom().getId(),participation.getStatus(),participation.getJoinedAt().atZone(clock.getZone()).toOffsetDateTime(),participation.getGivenUpAt().atZone(clock.getZone()).toOffsetDateTime(),date);
     }
+
 
 
 }

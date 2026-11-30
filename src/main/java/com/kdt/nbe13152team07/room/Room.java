@@ -153,5 +153,21 @@ public class Room {
 
     }
 
+    // 시작일 스케줄러: 모집 중인 방을 진행 중으로
+    public void start() {
+        if (this.status != RoomStatus.RECRUITING) {
+            throw new IllegalStateException("모집 중인 방만 시작할 수 있습니다. 현재 상태: " + this.status);
+        }
+        this.status = RoomStatus.IN_PROGRESS;
+    }
+
+    // 인원 부족으로 방 닫기 (P2 포기 후 2명 미만, 시작일 2명 미만, R7 0명)
+    public void delete() {
+        if (this.status != RoomStatus.RECRUITING && this.status != RoomStatus.IN_PROGRESS) {
+            throw new IllegalStateException("모집 중이거나 진행 중인 방만 닫을 수 있습니다. 현재 상태: " + this.status);
+        }
+        this.status = RoomStatus.DELETED;
+    }
+
 
 }
