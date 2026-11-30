@@ -1,12 +1,18 @@
 package com.kdt.nbe13152team07.room;
 
+
+import org.springframework.data.domain.Pageable;
+
+import jakarta.persistence.LockModeType;
+
 import org.springframework.data.domain.Slice;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
-import org.springframework.data.domain.Pageable;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -14,7 +20,7 @@ import java.util.Optional;
  * 지금은 JpaRepository 기본 기능(save, findById 등)만 사용한다.
  * 앞으로 필요한 조회 예시:
  * - R3 모집 중인 공개 방: status = RECRUITING, visibility = PUBLIC, periodType·budgetLimit 필터,
- *   시작일 오름차순 → ID 오름차순 정렬, Slice 페이징
+ * 시작일 오름차순 → ID 오름차순 정렬, Slice 페이징
  * - R6 비공개 방 참여: inviteCode로 방 찾기 (없으면 404 INVALID_INVITE_CODE)
  * - 스케줄러: 시작일이 된 RECRUITING 방 조회 (IN_PROGRESS 전환·인원 부족 자동 삭제)
  */
@@ -40,4 +46,13 @@ public interface RoomRepository extends JpaRepository<Room, Long> {
                                     @Param("periodType") PeriodType periodType,
                                     @Param("budgetLimit") Integer budgetLimit,
                                     Pageable pageable);
+
+    // 스케줄러: 시작일이 오늘이거나 지난, 아직 모집 중인 방
+    List<Room> findAllByStatusAndStartDateLessThanEqual(RoomStatus status, LocalDate date);
+
+    //낙관적 락 추가
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select r from Room r where r.id= :id")
+    Optional<Room> findByIdForUpdate(@Param("id") Long id);
+
 }

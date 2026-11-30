@@ -16,6 +16,7 @@ import java.util.Optional;
 public interface ParticipationRepository extends JpaRepository<Participation, Long> {
 
     long countByRoomIdAndStatus(Long roomId, ParticipationStatus status);
+    Optional<Participation> findByRoomIdAndStatus(Long roomId,ParticipationStatus status);
     boolean existsById(Long id);
     boolean existsByRoomIdAndUserIdAndStatus(Long roomId, Long userId, ParticipationStatus status);
 
@@ -29,8 +30,12 @@ public interface ParticipationRepository extends JpaRepository<Participation, Lo
     List<Participation> findAllByRoomIdAndStatusOrderByJoinedAtAsc
     (Long roomId, ParticipationStatus status);
 
+    //액티브 userid를 이용해 roomid를 구함
+    @Query("select p.room.id from Participation p where p.activeUserId= :userId")
+    Optional<Long> findRoomIdByActiveUserId(@Param("userId")Long userId);
 
     Long user(User user);
+    //제외금액과 사용금액으로 나누어 계산
     @Query("""
         select new com.kdt.nbe13152team07.Participation.ExpenseSummary(
             coalesce(sum(case when e.categoryId.id in :excludedIds then 0 else e.amount end), 0L),
