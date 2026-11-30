@@ -5,6 +5,7 @@ import com.kdt.nbe13152team07.global.error.BusinessException;
 import com.kdt.nbe13152team07.global.error.ErrorCode;
 import com.kdt.nbe13152team07.room.ParticipationRepository;
 import com.kdt.nbe13152team07.room.Room;
+import com.kdt.nbe13152team07.room.RoomRepository;
 import com.kdt.nbe13152team07.room.RoomStatus;
 import com.kdt.nbe13152team07.user.entity.User;
 import com.kdt.nbe13152team07.user.repository.UserRepository;
@@ -22,22 +23,27 @@ public class ParticipationService {
     private final ParticipationRepository participationRepository;
     private final Clock clock;
     private final UserRepository userRepository;
+    private final RoomRepository roomRepository;
 
 
     @Autowired
-    public ParticipationService(ParticipationRepository participationRepository,UserRepository userRepository,Clock clock){
+    public ParticipationService(ParticipationRepository participationRepository, UserRepository userRepository, Clock clock, RoomRepository roomRepository){
         this.participationRepository=participationRepository;
         this.userRepository= userRepository;
         this.clock=clock;
+        this.roomRepository = roomRepository;
     }
     //F14 포기
     @Transactional
     public ParticipationResponse giveUp(Long user_id){
-        //activeUserId로 participation 찾기
-        Participation ParticipationResult=participationRepository.findByActiveUserId(user_id).orElseThrow(() -> new BusinessException(ErrorCode.PARTICIPATION_NOT_FOUND));
+        //방 id 찾기
+        Long roomId=participationRepository.findRoomIdByActiveUserId(user_id).orElseThrow(()->new BusinessException(ErrorCode.PARTICIPATION_NOT_FOUND));
+        //room 찾기(비관적 락 걸기)
+        Room room=roomRepository.findByIdForUpdate(roomId).orElseThrow(()->new BusinessException(ErrorCode.ROOM_NOT_FOUND));
         //roomStatus 찾기
-        RoomStatus roomResult=ParticipationResult.getRoom().getStatus();
-        //userStatus 찾기
+        RoomStatus roomResult=room.getStatus();
+        //partcipation 정보 찾기
+        Participation ParticipationResult=participationRepository.findByActiveUserId(user_id).orElseThrow(()->new BusinessException(ErrorCode.PARTICIPATION_NOT_FOUND));
         ParticipationStatus userStatus=ParticipationResult.getStatus();
         User user=ParticipationResult.getUser();
 
@@ -55,6 +61,15 @@ public class ParticipationService {
             user.restrictRejoin(rejoin);
             userRepository.save(user);
             participationRepository.save(ParticipationResult);
+
+            long count=participationRepository.countByRoomIdAndStatus(room.getId(),ParticipationStatus.ACTIVE);
+           if(count==1){
+               Participation leftPerson=participationRepository.findByRoomIdAndStatus(room.getId(),ParticipationStatus.ACTIVE).orElseThrow(()->new BusinessException(ErrorCode.PARTICIPATION_NOT_FOUND));
+               leftPerson.setStatus(ParticipationStatus.COMPLETED);
+               room.delete();
+           }else if(count==0){
+               room.delete();
+           }
             return toResponse(ParticipationResult,rejoin);
 
         }
