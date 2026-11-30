@@ -42,7 +42,7 @@ public class ParticipationService {
         Room room=roomRepository.findByIdForUpdate(roomId).orElseThrow(()->new BusinessException(ErrorCode.ROOM_NOT_FOUND));
         //roomStatus 찾기
         RoomStatus roomResult=room.getStatus();
-        //partcipation 정보 찾기
+        //participation 정보 찾기
         Participation ParticipationResult=participationRepository.findByActiveUserId(user_id).orElseThrow(()->new BusinessException(ErrorCode.PARTICIPATION_NOT_FOUND));
         ParticipationStatus userStatus=ParticipationResult.getStatus();
         User user=ParticipationResult.getUser();
