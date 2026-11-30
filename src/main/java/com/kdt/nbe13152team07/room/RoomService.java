@@ -340,4 +340,26 @@ public class RoomService {
                 null
         );
     }
+    // 시작일 스케줄러 본체: 시작일이 된 모집 중인 방을 진행 중으로 바꾸거나, 인원이 모자라면 닫는다
+    @Transactional
+    public void startRooms(LocalDate today) {
+        List<Room> rooms = roomRepository.findAllByStatusAndStartDateLessThanEqual(RoomStatus.RECRUITING, today);
+
+        for (Room room : rooms) {
+            long memberCount = participationRepository.countByRoomIdAndStatus(room.getId(), ParticipationStatus.ACTIVE);
+
+            if (memberCount >= 2) {
+                room.start();     // 진행 중으로
+            } else {
+            room.delete();     // 인원 부족으로 닫기
+
+            // 남은 참여자를 ROOM_CANCELED로 → "이미 참여 중"에서 풀려나 다른 방에 들어갈 수 있게
+            List<Participation> remaining =
+                    participationRepository.findAllByRoomIdAndStatusOrderByJoinedAtAsc(room.getId(), ParticipationStatus.ACTIVE);
+            for (Participation participation : remaining) {
+                participation.setStatus(ParticipationStatus.ROOM_CANCELED);
+            }
+        }
+        }
+    }
 }
