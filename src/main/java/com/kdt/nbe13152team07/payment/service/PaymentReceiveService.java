@@ -6,6 +6,8 @@ import com.kdt.nbe13152team07.Expense.ExpenseService;
 import com.kdt.nbe13152team07.Expense.RecordPaymentCommand;
 import com.kdt.nbe13152team07.Participation.Participation;
 import com.kdt.nbe13152team07.Participation.ParticipationStatus;
+import com.kdt.nbe13152team07.global.error.BusinessException;
+import com.kdt.nbe13152team07.global.error.ErrorCode;
 import com.kdt.nbe13152team07.payment.dto.PaymentApprovedRequest;
 import com.kdt.nbe13152team07.payment.dto.PaymentReceiptResponse;
 import com.kdt.nbe13152team07.payment.dto.ReceiptResult;
@@ -20,28 +22,40 @@ import com.kdt.nbe13152team07.room.RoomStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
+import java.time.Duration;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.Optional;
 
 @Service
 public class PaymentReceiveService {
+
+    // [추가] mock-pay와 우리 서버의 시계가 조금 어긋나도 정상 결제가 막히지 않게 허용하는 오차
+    //        명세대로 1초도 허용하지 않으려면 Duration.ZERO로 바꾸면 됨
+    private static final Duration ALLOWED_CLOCK_SKEW = Duration.ofMinutes(1);
 
     private final PaymentReceiptStore receiptStore;
     private final PaymentLinkRepository paymentLinkRepository;
     private final ParticipationRepository participationRepository;
     private final CategoryClassifier categoryClassifier;
     private final ExpenseService expenseService;
+    // [추가] 현재 시각은 LocalDateTime.now() 대신 Clock으로 구함 (팀 규칙, ClockConfig의 Asia/Seoul 빈)
+    //        → 서버 시간대가 UTC여도 한국 시각 기준, 테스트에서 Clock.fixed(...)로 시각 고정 가능
+    private final Clock clock;
 
     public PaymentReceiveService(PaymentReceiptStore receiptStore,
                                  PaymentLinkRepository paymentLinkRepository,
                                  ParticipationRepository participationRepository,
                                  CategoryClassifier categoryClassifier,
-                                 ExpenseService expenseService) {
+                                 ExpenseService expenseService,
+                                 Clock clock) {   // [추가] Clock 주입
         this.receiptStore = receiptStore;
         this.paymentLinkRepository = paymentLinkRepository;
         this.participationRepository = participationRepository;
         this.categoryClassifier = categoryClassifier;
         this.expenseService = expenseService;
+        this.clock = clock;   // [추가]
     }
 
     // X1 승인 결제 수신
@@ -49,9 +63,18 @@ public class PaymentReceiveService {
     public PaymentReceiptResponse receive(PaymentApprovedRequest req) {
         String txId = req.transactionId();
 
-        // ② 중복 확인: 이미 들어온 결제면 저장된 결과, 아직 처리 중이면 DUPLICATE
+        // [추가] ① 미래 시각이면 400 (명세: "미래 시각은 400")
+        //    잘못된 요청이므로 Redis에 깃발을 꽂기 "전에" 거른다
+        //    → 먼저 꽂으면 10분 동안 같은 txId가 DUPLICATE로 막혀서 고쳐서 다시 보내도 처리가 안 됨
+        validateNotFuture(req.approvedAt());
+
+        // [수정] ② 중복 확인
+        //    - 이미 처리된 결제: 첫 응답 내용 그대로, result만 DUPLICATE (명세: "첫 응답과 같은 내용으로 200(DUPLICATE)")
+        //      (전에는 저장된 응답을 그대로 돌려줘서 result가 RECORDED 등으로 나갔음)
+        //    - 아직 처리 중(PROCESSING)이라 저장된 결과가 없음: 내용 없이 DUPLICATE
         if (!receiptStore.tryStart(Type.APPROVE, txId)) {
             return receiptStore.findResult(Type.APPROVE, txId)
+                    .map(PaymentReceiptResponse::asDuplicate)
                     .orElseGet(() -> PaymentReceiptResponse.ignored(txId, ReceiptResult.DUPLICATE));
         }
 
@@ -122,6 +145,17 @@ public class PaymentReceiveService {
         } catch (RuntimeException e) {
             receiptStore.release(Type.CANCEL, txId);   // 깃발을 지워야 mock-pay 재시도가 다시 처리됨
             throw e;
+        }
+    }
+
+    // [추가] 결제 시각이 "지금 + 허용 오차"보다 뒤면 400
+    //    @PastOrPresent(DTO 검증)를 쓰지 않은 이유: Bean Validation은 우리 Clock 빈이 아니라 JVM 기본 시간대를 씀
+    //    → 배포 서버가 UTC면 한국 시각으로 온 approvedAt이 9시간 미래로 보여 정상 결제가 400이 됨
+    //    오류 코드: 지금 400은 VALIDATION_ERROR 하나뿐이라 사용. 명세 오류 표에 전용 코드가 있으면 교체
+    private void validateNotFuture(LocalDateTime approvedAt) {
+        LocalDateTime limit = LocalDateTime.now(clock).plus(ALLOWED_CLOCK_SKEW);
+        if (approvedAt.isAfter(limit)) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR);
         }
     }
 

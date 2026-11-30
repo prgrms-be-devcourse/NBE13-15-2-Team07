@@ -27,4 +27,12 @@ public record PaymentReceiptResponse(
                 transactionId, result, null, null, null
         );
     }
+
+    // 같은 transactionId가 다시 들어왔을 때: 첫 응답 내용 그대로, result만 DUPLICATE
+    public PaymentReceiptResponse asDuplicate() {
+        return new PaymentReceiptResponse(
+                transactionId, ReceiptResult.DUPLICATE, expenseId, category, excluded
+        );
+    }
+
 }
