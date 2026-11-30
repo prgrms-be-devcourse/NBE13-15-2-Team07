@@ -12,6 +12,7 @@ import com.kdt.nbe13152team07.user.repository.UserRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.Optional;
 
@@ -22,10 +23,12 @@ public class PaymentLinkService {
     //Repository 의존성 추가
     private final PaymentLinkRepository paymentLinkRepository;
     private final UserRepository userRepository;
+    private final Clock clock;
 
-    public PaymentLinkService(PaymentLinkRepository paymentLinkRepository,UserRepository userRepository) {
+    public PaymentLinkService(PaymentLinkRepository paymentLinkRepository, UserRepository userRepository, Clock clock) {
         this.paymentLinkRepository = paymentLinkRepository;
         this.userRepository = userRepository;
+        this.clock = clock;
     }
 
     @Transactional
@@ -46,14 +49,14 @@ public class PaymentLinkService {
         // 3. 해제했던 기록이 있으면 재연결
         if (found.isPresent()) {
             PaymentLink paymentLink = found.get();
-            paymentLink.relink(fintechUseNum, LocalDateTime.now());
+            paymentLink.relink(fintechUseNum, LocalDateTime.now(clock));
             return PaymentLinkResponse.from(paymentLink);
         }
 
         // 4. 처음 연결
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.USER_NOT_FOUND));
-        PaymentLink link = PaymentLink.link(user, fintechUseNum, LocalDateTime.now());
+        PaymentLink link = PaymentLink.link(user, fintechUseNum, LocalDateTime.now(clock));
         paymentLinkRepository.save(link);
         return PaymentLinkResponse.from(link);
     }
