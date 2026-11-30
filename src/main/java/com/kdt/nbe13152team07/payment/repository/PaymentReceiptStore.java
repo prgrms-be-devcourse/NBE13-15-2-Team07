@@ -15,7 +15,7 @@ public class PaymentReceiptStore {
     // 승인(X1)과 취소(X2)는 같은 transactionId로 들어온다.
     // 키를 하나만 쓰면 승인 결과가 남아 있는 10분 동안 취소가 "이미 처리됨"으로 막히므로 키 앞부분을 나눈다.
     public enum Type {
-        APPROVE("payment:tx:"),       // X1 승인 (기존 키 그대로라 이미 저장된 데이터와 호환)
+        APPROVE("payment:approve:"),   // X1 승인
         CANCEL("payment:cancel:");    // X2 취소
 
         private final String prefix;
@@ -67,7 +67,7 @@ public class PaymentReceiptStore {
         redisTemplate.delete(key(type, transactionId));
     }
 
-    // 예) APPROVE + tx_001 → "payment:tx:tx_001", CANCEL + tx_001 → "payment:cancel:tx_001"
+    // 예) APPROVE + tx_001 → "payment:approve:tx_001", CANCEL + tx_001 → "payment:cancel:tx_001"
     private String key(Type type, String transactionId) {
         return type.prefix + transactionId;
     }
