@@ -72,7 +72,7 @@ public class JwtProvider {
                 .id(UUID.randomUUID().toString())                           // jti : UUID를 활용해 같은 초에 토큰을 발급해도 토큰이 달라지게 함
                 .issuedAt(Date.from(now))                                   // iat : access 토큰 발급 시각
                 .expiration(Date.from(now.plus(accessTokenValidity)))       // exp : 발급 시각 + 30분(토큰 만료 시각)
-                .signWith(key)                                              // HS256 서명
+                .signWith(key, Jwts.SIG.HS256)                              // HS256 서명
                 .compact();                                                 // 최종 토큰 문자열로 변환 (헤더.내용.서명 형태)
 
     }
@@ -88,7 +88,7 @@ public class JwtProvider {
                 .id(UUID.randomUUID().toString())                           // jti : UUID를 활용해 같은 초에 토큰을 발급해도 토큰이 달라지게 함
                 .issuedAt(Date.from(now))                                   // iat : refresh 토큰 발급 시각
                 .expiration(Date.from(now.plus(refreshTokenValidity)))      // exp : 발급 시각 + 14일 (토큰 만료 시각)
-                .signWith(key)                                              // HS256 서명
+                .signWith(key, Jwts.SIG.HS256)                              // HS256 서명
                 .compact();                                                 // 최종 토큰 문자열로 변환 (헤더.내용.서명 형태)
 
     }
@@ -107,7 +107,7 @@ public class JwtProvider {
         try {
             // jjwt 검증
             claims = Jwts.parser()                              // jjwt 검증기 설정 시작
-                    .verifyWith(key)                            // 서명 확인에 쓸 키 지정, 발급 때의 signWith(key)
+                    .verifyWith(key)                            // 서명 확인에 쓸 키 지정, 발급 때 signWith(key)에 쓴 것과 같은 키
                     .clock(() -> Date.from(clock.instant()))    // 만료 판단 기준 시각 지정
                     .build()                                    // 설정을 확정해 검증기(JwtParser) 생성
                     .parseSignedClaims(token)                   // 실제 검사
