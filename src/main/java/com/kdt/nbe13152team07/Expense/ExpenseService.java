@@ -57,6 +57,7 @@ public class ExpenseService {
 
     // TODO 임시: 재영님 구현으로 교체 예정 (결제 연동 X2가 호출)
     // txId로 지출을 찾아 canceled_at 기록. 없으면 NOT_FOUND, 정산 끝난 방이면 ALREADY_SETTLED
+    @Transactional
     public ExpenseCancelResult cancelByPaymentTx(String paymentTxId) {
         if(!expenseRepository.existsByPaymentTxId(paymentTxId))
             return ExpenseCancelResult.NOT_FOUND;
@@ -69,7 +70,7 @@ public class ExpenseService {
                 return ExpenseCancelResult.CANCELED;
             }
             else{
-                //앞으로 구현 예정
+
                 return ExpenseCancelResult.ALREADY_SETTLED;
             }
         }

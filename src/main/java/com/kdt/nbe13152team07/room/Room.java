@@ -1,5 +1,7 @@
 package com.kdt.nbe13152team07.room;
 
+import com.kdt.nbe13152team07.global.error.BusinessException;
+import com.kdt.nbe13152team07.global.error.ErrorCode;
 import jakarta.persistence.*;
 
 import java.time.LocalDate;
@@ -167,6 +169,19 @@ public class Room {
             throw new IllegalStateException("모집 중이거나 진행 중인 방만 닫을 수 있습니다. 현재 상태: " + this.status);
         }
         this.status = RoomStatus.DELETED;
+    }
+    //방의 마감일이 지나서, settling으로 상태 변경
+    public void settling(){
+        if(this.status!=RoomStatus.IN_PROGRESS){
+            throw new BusinessException(ErrorCode.ROOM_NOT_PROGRESS);
+        }
+        this.status=RoomStatus.SETTLING;
+    }
+    public void settled(){
+        if(this.status!=RoomStatus.SETTLING){
+            throw new IllegalStateException("마감된 방만 집계를 할 수 있습니다.");
+        }
+        this.status=RoomStatus.SETTLED;
     }
 
 
