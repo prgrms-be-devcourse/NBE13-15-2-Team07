@@ -12,6 +12,7 @@ import java.time.OffsetDateTime;
 
 public interface ExpenseRepository extends JpaRepository<Expense,Long> {
     Boolean existsByPaymentTxId(String Id);
+    Boolean existsByCategoryId(Long categoryId);
     //목록
     @Query("""
     select new com.kdt.nbe13152team07.Expense.ExpenseResponse(

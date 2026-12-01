@@ -34,7 +34,7 @@ public class CategoryController {
     @PostMapping
     public ResponseEntity<CategoryResponse> create(@AuthenticationPrincipal LoginUser loginUser, @Valid @RequestBody CategoryCURequest Request){
         CategoryResponse res=categoryService.create(loginUser.role(),Request);
-        URI location=URI.create("/api/categories/"+res.id());
+        URI location=URI.create("/api/categories/"+res.categoryId());
         return ResponseEntity.created(location).body(res);
     }
     //[명세외] 카테고리 변경
