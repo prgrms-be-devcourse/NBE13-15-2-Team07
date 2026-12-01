@@ -1,8 +1,5 @@
 package com.kdt.nbe13152team07.ChallengeResult;
 
-import com.kdt.nbe13152team07.ChallengeResult.ExcludedReason;
-
-
 public record ResultResponse(
     Long roomId,
     int budgetLimit,

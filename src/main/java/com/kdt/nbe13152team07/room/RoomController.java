@@ -112,5 +112,4 @@ public class RoomController {
         return ResponseEntity.ok(resultService.getRanking(roomId,loginUser.userId(),page,size));
     }
 
-
 }

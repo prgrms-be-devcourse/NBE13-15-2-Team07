@@ -1,7 +1,5 @@
 package com.kdt.nbe13152team07.ChallengeResult;
 
-import com.kdt.nbe13152team07.Categories.Categories;
-import com.kdt.nbe13152team07.Expense.ExpenseRepository;
 import com.kdt.nbe13152team07.Participation.ExpenseSummary;
 import com.kdt.nbe13152team07.Participation.Participation;
 import com.kdt.nbe13152team07.Participation.ParticipationStatus;
@@ -23,7 +21,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.util.*;
 
@@ -32,16 +29,15 @@ public class ResultService {
 private final RoomRepository roomRepository;
 private final ParticipationRepository participationRepository;
 private final ChallengeResultRepository challengeResultRepository;
-private final ExpenseRepository expenseRepository;
 private final RoomResultStatsRepository roomResultStatsRepository;
 private final PaymentLinkService paymentLinkService;
 private final Clock clock;
 
-    public ResultService(RoomRepository roomRepository, ParticipationRepository participationRepository, ChallengeResultRepository challengeResultRepository, ExpenseRepository expenseRepository, RoomResultStatsRepository roomResultStatsRepository, PaymentLinkService paymentLinkService, Clock clock) {
+    public ResultService(RoomRepository roomRepository, ParticipationRepository participationRepository, ChallengeResultRepository challengeResultRepository, RoomResultStatsRepository roomResultStatsRepository, PaymentLinkService paymentLinkService, Clock clock) {
         this.roomRepository = roomRepository;
         this.participationRepository = participationRepository;
         this.challengeResultRepository = challengeResultRepository;
-        this.expenseRepository = expenseRepository;
+
         this.roomResultStatsRepository = roomResultStatsRepository;
         this.paymentLinkService = paymentLinkService;
         this.clock = clock;

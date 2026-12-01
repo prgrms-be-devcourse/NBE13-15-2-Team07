@@ -18,7 +18,7 @@ public class ExpenseController {
     }
     //E2 지출 목록 확인
     @GetMapping
-    public ResponseEntity<PageResponse<ExpenseResponse>> findMyExpenses(
+    public ResponseEntity<ExpenseSliceResponse> findMyExpenses(
             @AuthenticationPrincipal LoginUser loginUser,
             @Valid @ModelAttribute ExpenseViewRequest request,
             @RequestParam(defaultValue = "0") int page,
