@@ -65,14 +65,8 @@ class CategoryCRUDTest {
     @MockitoBean
     private CategoryService categoryService;
 
-    // ===== 테스트용 헬퍼 =====
 
-    /**
-     * @AuthenticationPrincipal LoginUser 자리에 들어갈 로그인 사용자를 직접 올린다.
-     * addFilters = false라서 세션에서 SecurityContextHolder로 옮겨주는 시큐리티 필터가 꺼져 있다.
-     * 그래서 필터가 하던 일을 테스트가 대신한다. MockMvc는 테스트와 같은 스레드에서 실행되므로
-     * 여기서 넣은 값을 컨트롤러가 그대로 꺼내 쓴다.
-     */
+
     private void loginAs(Role role) {
         LoginUser principal = new LoginUser(1L, role);   // TODO: LoginUser 필드 순서에 맞추기
         var auth = new UsernamePasswordAuthenticationToken(
