@@ -5,6 +5,7 @@ USE kdt_project2;
 
 DROP TABLE IF EXISTS user_badge;
 DROP TABLE IF EXISTS payment_link;
+DROP TABLE IF EXISTS room_result_stats;   -- room을 참조하므로 room보다 먼저 지워야 함
 DROP TABLE IF EXISTS challenge_result;
 DROP TABLE IF EXISTS expense;
 DROP TABLE IF EXISTS participation;
