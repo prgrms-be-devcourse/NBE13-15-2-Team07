@@ -62,10 +62,10 @@ public interface ParticipationRepository extends JpaRepository<Participation, Lo
     @Query(value = """
             select new com.kdt.nbe13152team07.user.dto.ParticipationSummaryResponse(
                 p.id, r.id, r.title, r.periodType, r.budgetLimit, r.startDate, r.endDate,
-                p.status, cr.rank, cr.saved_amount)
+                p.status, cr.rankNo, cr.savedAmount)
             from Participation p
                 join p.room r
-                left join ChallengeResult cr on cr.participationId = p
+                left join ChallengeResult cr on cr.participation = p
             where p.user.id = :userId and p.status in :statuses
             order by p.joinedAt desc, p.id desc
             """,
