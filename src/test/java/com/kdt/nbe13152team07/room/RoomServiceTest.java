@@ -33,6 +33,7 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
@@ -570,83 +571,86 @@ class RoomServiceTest {
         assertFalse(result.hasNext());
     }
 
-    // ===== 시작일 스케줄러 (startRooms) =====
+    // ===== 시작일 스케줄러 (findRoomIdsToStart + startRoom, 방마다 트랜잭션) =====
 
     private Room recruitingRoom(String title) {
         return new Room(title, PeriodType.WEEK1, Visibility.PUBLIC, 100000, 20,
                 TODAY, TODAY.plusDays(6), null, Set.of());
     }
 
-    // 저장소에 RECRUITING과 오늘(11/24)이 그대로 넘어가야 이 방들이 나온다 (다른 값이면 Mockito가 실패시킴)
-    private void givenRoomsStartingToday(Room... rooms) {
+    @Test
+    void 시작일이_된_모집_중인_방의_id만_모은다() {
+        Room first = mock(Room.class);
+        Room second = mock(Room.class);
+        given(first.getId()).willReturn(7L);
+        given(second.getId()).willReturn(8L);
+        // 저장소에 RECRUITING과 오늘(11/24)이 그대로 넘어가야 이 방들이 나온다
         given(roomRepository.findAllByStatusAndStartDateLessThanEqual(RoomStatus.RECRUITING, TODAY))
-                .willReturn(List.of(rooms));
+                .willReturn(List.of(first, second));
+
+        assertEquals(List.of(7L, 8L), roomService.findRoomIdsToStart(TODAY));
     }
 
     @Test
-    void 시작일에_2명_이상이면_방을_시작한다() {
+    void 방_하나_처리_2명_이상이면_시작한다() {
         Room room = recruitingRoom("두 명 방");
-        givenRoomsStartingToday(room);
-        given(participationRepository.countByRoomIdAndStatus(any(), any())).willReturn(2L);
+        given(roomRepository.findById(ROOM_ID)).willReturn(Optional.of(room));
+        given(participationRepository.countByRoomIdAndStatus(ROOM_ID, ParticipationStatus.ACTIVE)).willReturn(2L);
 
-        roomService.startRooms(TODAY);
+        roomService.startRoom(ROOM_ID, TODAY);
 
         assertEquals(RoomStatus.IN_PROGRESS, room.getStatus());
         verify(participationRepository, never()).findAllByRoomIdAndStatusOrderByJoinedAtAsc(any(), any());
     }
 
     @Test
-    void 시작일에_1명이면_방을_닫고_남은_참여자를_ROOM_CANCELED로_바꾼다() {
+    void 방_하나_처리_1명이면_닫고_남은_참여자를_ROOM_CANCELED로_바꾼다() {
         // 경계값: 최소 인원 2명보다 한 명 적음
         Room room = recruitingRoom("혼자 남은 방");
         Participation alone = new Participation(
                 User.create("1001", "혼자", null, LocalDateTime.now(fixedClock)), room, LocalDateTime.now(fixedClock));
-        givenRoomsStartingToday(room);
-        given(participationRepository.countByRoomIdAndStatus(any(), any())).willReturn(1L);
-        given(participationRepository.findAllByRoomIdAndStatusOrderByJoinedAtAsc(any(), any()))
+        given(roomRepository.findById(ROOM_ID)).willReturn(Optional.of(room));
+        given(participationRepository.countByRoomIdAndStatus(ROOM_ID, ParticipationStatus.ACTIVE)).willReturn(1L);
+        given(participationRepository.findAllByRoomIdAndStatusOrderByJoinedAtAsc(ROOM_ID, ParticipationStatus.ACTIVE))
                 .willReturn(List.of(alone));
 
-        roomService.startRooms(TODAY);
+        roomService.startRoom(ROOM_ID, TODAY);
 
         assertEquals(RoomStatus.DELETED, room.getStatus());
         assertEquals(ParticipationStatus.ROOM_CANCELED, alone.getStatus(), "다른 방에 들어갈 수 있게 풀어 줌");
     }
 
     @Test
-    void 시작일에_0명이면_방을_닫는다() {
+    void 방_하나_처리_0명이면_닫는다() {
         Room room = recruitingRoom("빈 방");
-        givenRoomsStartingToday(room);
-        given(participationRepository.countByRoomIdAndStatus(any(), any())).willReturn(0L);
-        given(participationRepository.findAllByRoomIdAndStatusOrderByJoinedAtAsc(any(), any()))
+        given(roomRepository.findById(ROOM_ID)).willReturn(Optional.of(room));
+        given(participationRepository.countByRoomIdAndStatus(ROOM_ID, ParticipationStatus.ACTIVE)).willReturn(0L);
+        given(participationRepository.findAllByRoomIdAndStatusOrderByJoinedAtAsc(ROOM_ID, ParticipationStatus.ACTIVE))
                 .willReturn(List.of());
 
-        roomService.startRooms(TODAY);
+        roomService.startRoom(ROOM_ID, TODAY);
 
         assertEquals(RoomStatus.DELETED, room.getStatus());
     }
 
     @Test
-    void 방이_여러_개면_방마다_따로_판단한다() {
-        Room full = recruitingRoom("다섯 명 방");
-        Room lonely = recruitingRoom("한 명 방");
-        givenRoomsStartingToday(full, lonely);
-        // 첫 번째 방 5명, 두 번째 방 1명 (부르는 순서대로 돌려줌)
-        given(participationRepository.countByRoomIdAndStatus(any(), any())).willReturn(5L, 1L);
-        given(participationRepository.findAllByRoomIdAndStatusOrderByJoinedAtAsc(any(), any()))
-                .willReturn(List.of());
+    void 이미_처리된_방은_건너뛴다() {
+        // 다른 실행(다른 서버·재실행)이 먼저 시작시킨 경우 → 멱등: 아무것도 하지 않음
+        Room room = recruitingRoom("이미 시작된 방");
+        room.start();
+        given(roomRepository.findById(ROOM_ID)).willReturn(Optional.of(room));
 
-        roomService.startRooms(TODAY);
+        roomService.startRoom(ROOM_ID, TODAY);
 
-        assertEquals(RoomStatus.IN_PROGRESS, full.getStatus());
-        assertEquals(RoomStatus.DELETED, lonely.getStatus());
+        assertEquals(RoomStatus.IN_PROGRESS, room.getStatus(), "예외 없이 그대로");
+        verify(participationRepository, never()).countByRoomIdAndStatus(any(), any());
     }
 
     @Test
-    void 시작일이_된_방이_없으면_아무것도_하지_않는다() {
-        givenRoomsStartingToday();
+    void 처리하려는_방이_없으면_404_예외() {
+        // 스케줄러는 이 예외를 잡아 로그만 남기고 다음 방으로 넘어간다 (RoomSchedulerTest)
+        given(roomRepository.findById(ROOM_ID)).willReturn(Optional.empty());
 
-        roomService.startRooms(TODAY);
-
-        verify(participationRepository, never()).countByRoomIdAndStatus(any(), any());
+        assertEquals(ErrorCode.ROOM_NOT_FOUND, errorCodeOf(() -> roomService.startRoom(ROOM_ID, TODAY)));
     }
 }

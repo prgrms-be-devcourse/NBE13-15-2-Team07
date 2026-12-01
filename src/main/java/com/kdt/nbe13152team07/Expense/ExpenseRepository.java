@@ -14,6 +14,7 @@ import java.time.ZoneId;
 
 public interface ExpenseRepository extends JpaRepository<Expense,Long> {
     Boolean existsByPaymentTxId(String Id);
+
     @Query(value = """
         select e from Expense e
         join fetch e.categoryId c

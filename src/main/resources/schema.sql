@@ -144,6 +144,7 @@ CREATE TABLE challenge_result
     excluded_amount  INT      NOT NULL DEFAULT 0,
     saved_amount     INT      NOT NULL DEFAULT 0,     -- 음수 가능
     rank_no          INT      NULL,                   -- 순위 대상이 아니면 NULL (순위 대상 여부 = rank_no IS NOT NULL)
+    excluded_reason VARCHAR(20) NULL,
     success          BOOLEAN  NOT NULL DEFAULT FALSE,
     settled_at       DATETIME NOT NULL,
     CONSTRAINT pk_challenge_result               PRIMARY KEY (id),

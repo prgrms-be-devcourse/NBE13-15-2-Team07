@@ -27,7 +27,7 @@ import java.util.Optional;
 public interface RoomRepository extends JpaRepository<Room, Long> {
     @Query("select count(r) > 0 from Room r join r.excludedCategoryIds c where c = :categoryId")
     boolean existsByExcludedCategoryId(@Param("categoryId") Long categoryId);
-
+    List<Long> findIdsByStatus(RoomStatus status);
     Optional<Room> findByInviteCode(String inviteCode);
 
     // R3: 모집 중인 공개 방 (기간·상한선은 선택 필터), 시작일 → ID 오름차순
@@ -49,7 +49,10 @@ public interface RoomRepository extends JpaRepository<Room, Long> {
 
     // 스케줄러: 시작일이 오늘이거나 지난, 아직 모집 중인 방
     List<Room> findAllByStatusAndStartDateLessThanEqual(RoomStatus status, LocalDate date);
-
+    //스케줄러: 마감일이 date인 방
+    List<Room> findAllByEndDate(LocalDate date);
+    //스케줄러: 방 상태가 settling인 방 탐색
+    List<Room> findAllByStatus(RoomStatus status);
     //낙관적 락 추가
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select r from Room r where r.id= :id")

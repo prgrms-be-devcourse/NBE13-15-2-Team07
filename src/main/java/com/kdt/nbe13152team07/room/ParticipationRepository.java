@@ -16,7 +16,8 @@ import java.util.Optional;
 public interface ParticipationRepository extends JpaRepository<Participation, Long> {
 
     long countByRoomIdAndStatus(Long roomId, ParticipationStatus status);
-    Optional<Participation> findByRoomIdAndStatus(Long roomId,ParticipationStatus status);
+    List<Participation> findByRoomId(Long roomId);
+    List<Participation> findByRoomIdAndStatus(Long roomId,ParticipationStatus status);
     boolean existsById(Long id);
     boolean existsByRoomIdAndUserIdAndStatus(Long roomId, Long userId, ParticipationStatus status);
 

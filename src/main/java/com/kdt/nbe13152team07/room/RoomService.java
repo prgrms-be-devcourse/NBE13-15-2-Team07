@@ -339,26 +339,38 @@ public class RoomService {
                 null
         );
     }
-    // 시작일 스케줄러 본체: 시작일이 된 모집 중인 방을 진행 중으로 바꾸거나, 인원이 모자라면 닫는다
+
+    // 스케줄러 ①: 시작일이 된 모집 중인 방의 id만 모으기
+    @Transactional(readOnly = true)
+    public List<Long> findRoomIdsToStart(LocalDate today) {
+        List<Long> ids = new ArrayList<>();
+        for (Room room : roomRepository.findAllByStatusAndStartDateLessThanEqual(RoomStatus.RECRUITING, today)) {
+            ids.add(room.getId());
+        }
+        return ids;
+    }
+
+    // 스케줄러 ②: 방 하나 처리 (방마다 트랜잭션)
     @Transactional
-    public void startRooms(LocalDate today) {
-        List<Room> rooms = roomRepository.findAllByStatusAndStartDateLessThanEqual(RoomStatus.RECRUITING, today);
+    public void startRoom(Long roomId, LocalDate today) {
+        Room room = roomRepository.findById(roomId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.ROOM_NOT_FOUND));
 
-        for (Room room : rooms) {
-            long memberCount = participationRepository.countByRoomIdAndStatus(room.getId(), ParticipationStatus.ACTIVE);
+        // 이미 다른 실행이 처리했으면 건너뜀 (멱등)
+        if (room.getStatus() != RoomStatus.RECRUITING) {
+            return;
+        }
 
-            if (memberCount >= 2) {
-                room.start();     // 진행 중으로
-            } else {
-            room.delete();     // 인원 부족으로 닫기
-
-            // 남은 참여자를 ROOM_CANCELED로 → "이미 참여 중"에서 풀려나 다른 방에 들어갈 수 있게
+        long memberCount = participationRepository.countByRoomIdAndStatus(roomId, ParticipationStatus.ACTIVE);
+        if (memberCount >= 2) {
+            room.start();
+        } else {
+            room.delete();
             List<Participation> remaining =
-                    participationRepository.findAllByRoomIdAndStatusOrderByJoinedAtAsc(room.getId(), ParticipationStatus.ACTIVE);
+                    participationRepository.findAllByRoomIdAndStatusOrderByJoinedAtAsc(roomId, ParticipationStatus.ACTIVE);
             for (Participation participation : remaining) {
                 participation.setStatus(ParticipationStatus.ROOM_CANCELED);
             }
-        }
         }
     }
 }
