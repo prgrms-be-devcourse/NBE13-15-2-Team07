@@ -53,6 +53,10 @@ public interface ParticipationRepository extends JpaRepository<Participation, Lo
     ExpenseSummary summarize(@Param("participation") Participation participation,
                              @Param("excludedIds") Collection<Long> excludedIds);
 
+
+    // R7: 이 방에서 이 사람의, 이 상태인 참여 하나
+    Optional<Participation> findByRoomIdAndUserIdAndStatus(Long roomId, Long userId, ParticipationStatus status);
+
     // [U3] 내 참여 목록 : 참여 + 방 + 정산 결과(없을 수 있어 LEFT JOIN)를 DTO로 한 번에 조회
     // 정산 결과는 진행 중, 포기 참여에는 없어서 LEFT JOIN
     // select new의 값 순서와 타입은 ParticipationSummaryResponse의 10개짜리 생성자와 같아야 함
@@ -76,5 +80,6 @@ public interface ParticipationRepository extends JpaRepository<Participation, Lo
     Page<ParticipationSummaryResponse> findMyParticipations(@Param("userId") Long userId,
                                                             @Param("statuses") Collection<ParticipationStatus> statuses,
                                                             Pageable pageable);
+
 
 }

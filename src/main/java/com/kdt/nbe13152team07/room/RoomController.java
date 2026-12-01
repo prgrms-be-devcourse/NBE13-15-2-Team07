@@ -90,6 +90,19 @@ public class RoomController {
 
         return ResponseEntity.ok(roomService.getRecruitingRooms(periodType, budgetLimit, pageable));
     }
+
+
+    // R7 시작 전 참여 취소 (멤버만)
+    @DeleteMapping("/{roomId}/participants/me")
+    public ResponseEntity<Void> leave(
+            @PathVariable("roomId") Long roomId,
+            @AuthenticationPrincipal LoginUser loginUser) {
+
+        roomLockFacade.leave(roomId, loginUser.userId());
+
+        return ResponseEntity.noContent().build();
+    }
+
     @GetMapping("/{roomId}/ranking")
     public ResponseEntity<PageResponse<RankingEntry>> getRanking(
             @AuthenticationPrincipal LoginUser loginUser,
@@ -98,5 +111,6 @@ public class RoomController {
             @RequestParam(defaultValue="20") int size){
         return ResponseEntity.ok(resultService.getRanking(roomId,loginUser.userId(),page,size));
     }
+
 
 }

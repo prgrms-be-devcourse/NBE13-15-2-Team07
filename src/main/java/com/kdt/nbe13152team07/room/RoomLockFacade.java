@@ -56,4 +56,14 @@ public class RoomLockFacade {
                 () -> roomService.join(userId, request)
         );
     }
+    // R7 참여 취소: 방 락 (같은 방의 참여·취소를 한 번에 하나씩)
+    public void leave(Long roomId, Long userId) {
+        lockManager.executeWithLock(
+                List.of(RedisLockManager.roomKey(roomId)),
+                () -> {
+                    roomService.leave(roomId, userId);
+                    return null;
+                }
+        );
+    }
 }
