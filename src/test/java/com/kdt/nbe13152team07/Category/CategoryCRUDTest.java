@@ -1,11 +1,11 @@
 package com.kdt.nbe13152team07.Category;
 
 import com.kdt.nbe13152team07.Categories.*;
-import com.kdt.nbe13152team07.global.error.BusinessException;   // TODO: 실제 패키지로 맞추기
-import com.kdt.nbe13152team07.global.error.ErrorCode;           // TODO: 실제 패키지로 맞추기
+import com.kdt.nbe13152team07.global.error.BusinessException;
+import com.kdt.nbe13152team07.global.error.ErrorCode;
 import com.kdt.nbe13152team07.global.security.LoginUser;
 import com.kdt.nbe13152team07.payment.security.ApiKeyAuthFilter;
-import com.kdt.nbe13152team07.user.entity.Role;                     // TODO: 실제 패키지로 맞추기
+import com.kdt.nbe13152team07.user.entity.Role;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -68,7 +68,7 @@ class CategoryCRUDTest {
 
 
     private void loginAs(Role role) {
-        LoginUser principal = new LoginUser(1L, role);   // TODO: LoginUser 필드 순서에 맞추기
+        LoginUser principal = new LoginUser(1L, role);
         var auth = new UsernamePasswordAuthenticationToken(
                 principal, null, List.of(new SimpleGrantedAuthority("ROLE_" + role.name())));
 
@@ -189,7 +189,7 @@ class CategoryCRUDTest {
         @DisplayName("관리자가 아니면 403")
         void forbidden() throws Exception {
             loginAs(Role.USER);   // 필터 대신 로그인 사용자를 직접 올림
-            given(categoryService.create(eq(Role.USER), any(CategoryCURequest.class)))   // TODO: 일반 사용자 Role 이름 맞추기
+            given(categoryService.create(eq(Role.USER), any(CategoryCURequest.class)))
                     .willThrow(new BusinessException(ErrorCode.FORBIDDEN));
 
             mockMvc.perform(post("/api/categories")
@@ -297,7 +297,7 @@ class CategoryCRUDTest {
                     .given(categoryService).delete(Role.ADMIN, 2L);
 
             mockMvc.perform(delete("/api/categories/2"))
-                    .andExpect(status().isConflict());   // TODO: ErrorCode에 정의된 상태 코드에 맞추기
+                    .andExpect(status().isConflict());
         }
 
         @Test
