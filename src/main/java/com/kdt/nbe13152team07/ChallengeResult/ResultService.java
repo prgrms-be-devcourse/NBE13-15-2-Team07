@@ -32,7 +32,7 @@ private final ChallengeResultRepository challengeResultRepository;
 private final RoomResultStatsRepository roomResultStatsRepository;
 private final PaymentLinkService paymentLinkService;
 private final Clock clock;
-
+    @Autowired
     public ResultService(RoomRepository roomRepository, ParticipationRepository participationRepository, ChallengeResultRepository challengeResultRepository, RoomResultStatsRepository roomResultStatsRepository, PaymentLinkService paymentLinkService, Clock clock) {
         this.roomRepository = roomRepository;
         this.participationRepository = participationRepository;
