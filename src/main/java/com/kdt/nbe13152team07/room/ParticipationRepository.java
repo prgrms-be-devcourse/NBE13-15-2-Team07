@@ -43,8 +43,8 @@ public interface ParticipationRepository extends JpaRepository<Participation, Lo
     //제외금액과 사용금액으로 나누어 계산
     @Query("""
         select new com.kdt.nbe13152team07.Participation.ExpenseSummary(
-            coalesce(sum(case when e.categoryId.id in :excludedIds then 0 else e.amount end), 0L),
-            coalesce(sum(case when e.categoryId.id in :excludedIds then e.amount else 0 end), 0L)
+            cast(coalesce(sum(case when e.categoryId.id in :excludedIds then 0 else e.amount end), 0L)as Integer),
+            cast(coalesce(sum(case when e.categoryId.id in :excludedIds then e.amount else 0 end), 0L)as Integer)
         )
         from Expense e
         where e.participationId = :participation
