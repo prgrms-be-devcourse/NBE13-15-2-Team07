@@ -3,7 +3,10 @@ package com.kdt.nbe13152team07.room;
 import com.kdt.nbe13152team07.Participation.ExpenseSummary;
 import com.kdt.nbe13152team07.Participation.Participation;
 import com.kdt.nbe13152team07.Participation.ParticipationStatus;
+import com.kdt.nbe13152team07.user.dto.ParticipationSummaryResponse;
 import com.kdt.nbe13152team07.user.entity.User;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -48,4 +51,29 @@ public interface ParticipationRepository extends JpaRepository<Participation, Lo
         """)
     ExpenseSummary summarize(@Param("participation") Participation participation,
                              @Param("excludedIds") Collection<Long> excludedIds);
+
+    // [U3] 내 참여 목록 : 참여 + 방 + 정산 결과(없을 수 있어 LEFT JOIN)를 DTO로 한 번에 조회
+    // 정산 결과는 진행 중, 포기 참여에는 없어서 LEFT JOIN
+    // select new의 값 순서와 타입은 ParticipationSummaryResponse의 10개짜리 생성자와 같아야 함
+    // JPQL은 컬럼명이 아니라 엔티티 필드명 사용
+    // 정렬 : 최근 참여순, 같은 시각이면 id로 확정 (페이지 넘길 때 중복 및 누락 방지)
+    // countQuery : 개수는 참여만 세면 되므로 조인 없이 따로 작성
+    @Query(value = """
+            select new com.kdt.nbe13152team07.user.dto.ParticipationSummaryResponse(
+                p.id, r.id, r.title, r.periodType, r.budgetLimit, r.startDate, r.endDate,
+                p.status, cr.rank, cr.saved_amount)
+            from Participation p
+                join p.room r
+                left join ChallengeResult cr on cr.participationId = p
+            where p.user.id = :userId and p.status in :statuses
+            order by p.joinedAt desc, p.id desc
+            """,
+            countQuery = """
+            select count(p) from Participation p
+            where p.user.id = :userId and p.status in :statuses
+            """)
+    Page<ParticipationSummaryResponse> findMyParticipations(@Param("userId") Long userId,
+                                                            @Param("statuses") Collection<ParticipationStatus> statuses,
+                                                            Pageable pageable);
+
 }

@@ -1,6 +1,7 @@
 package com.kdt.nbe13152team07.user.service;
 
 import com.kdt.nbe13152team07.Participation.Participation;
+import com.kdt.nbe13152team07.global.common.PageResponse;
 import com.kdt.nbe13152team07.global.error.BusinessException;
 import com.kdt.nbe13152team07.global.error.ErrorCode;
 import com.kdt.nbe13152team07.payment.entity.PaymentLinkStatus;
@@ -9,10 +10,15 @@ import com.kdt.nbe13152team07.room.ParticipationRepository;
 import com.kdt.nbe13152team07.room.Room;
 import com.kdt.nbe13152team07.user.dto.MyProfileResponse;
 import com.kdt.nbe13152team07.user.dto.MyProfileResponse.CurrentParticipation;
+import com.kdt.nbe13152team07.user.dto.ParticipationFilter;
+import com.kdt.nbe13152team07.user.dto.ParticipationSummaryResponse;
 import com.kdt.nbe13152team07.user.entity.User;
 import com.kdt.nbe13152team07.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -62,6 +68,25 @@ public class UserService {
         }
 
         return toMyProfile(user);
+
+    }
+
+    // 내 참여 목록 -> PageResponse (최근 참여순)
+    @Transactional(readOnly = true)
+    public PageResponse<ParticipationSummaryResponse> getMyParticipations(
+            Long userId, ParticipationFilter filter, Pageable pageable) {
+
+        // 반환값은 안 씀 -> 탈퇴 회원 차단 목적 (401 USER_WITHDRAWN)
+        findActiveUser(userId);
+
+        // 클라이언트의 sort 파라미터는 버리고 page, size만 사용 (sort=abc 같은 값이 쿼리에 붙어 500 나는 것 방지, 정렬은 쿼리에서 고정)
+        Pageable unsorted = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize());
+
+        Page<ParticipationSummaryResponse> page =
+                participationRepository.findMyParticipations(userId, filter.getStatuses(), unsorted);
+
+        // Spring Page -> 명세의 5개 필드 응답
+        return PageResponse.from(page);
 
     }
 
