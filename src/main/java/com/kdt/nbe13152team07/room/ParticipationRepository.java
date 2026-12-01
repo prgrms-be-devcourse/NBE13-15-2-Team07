@@ -48,4 +48,7 @@ public interface ParticipationRepository extends JpaRepository<Participation, Lo
         """)
     ExpenseSummary summarize(@Param("participation") Participation participation,
                              @Param("excludedIds") Collection<Long> excludedIds);
+
+    // R7: 이 방에서 이 사람의, 이 상태인 참여 하나
+    Optional<Participation> findByRoomIdAndUserIdAndStatus(Long roomId, Long userId, ParticipationStatus status);
 }

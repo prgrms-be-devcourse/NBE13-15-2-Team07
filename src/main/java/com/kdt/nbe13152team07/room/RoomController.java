@@ -85,4 +85,15 @@ public class RoomController {
 
         return ResponseEntity.ok(roomService.getRecruitingRooms(periodType, budgetLimit, pageable));
     }
+
+    // R7 시작 전 참여 취소 (멤버만)
+    @DeleteMapping("/{roomId}/participants/me")
+    public ResponseEntity<Void> leave(
+            @PathVariable("roomId") Long roomId,
+            @AuthenticationPrincipal LoginUser loginUser) {
+
+        roomLockFacade.leave(roomId, loginUser.userId());
+
+        return ResponseEntity.noContent().build();
+    }
 }
