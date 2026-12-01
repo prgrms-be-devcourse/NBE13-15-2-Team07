@@ -36,6 +36,7 @@ public class RoomService {
     private final PaymentLinkService paymentLinkService;
     private final UserRepository userRepository;
     private final Clock clock;
+    private final RoomOptionsCache roomOptionsCache;
 
 
     public RoomService(RoomRepository roomRepository,
@@ -45,7 +46,8 @@ public class RoomService {
                        CategoriesRepository categoriesRepository,
                        PaymentLinkService paymentLinkService,
                        UserRepository userRepository,
-                       Clock clock
+                       Clock clock,
+                       RoomOptionsCache roomOptionsCache
     ) {
         this.roomRepository = roomRepository;
         this.startDatePolicy = startDatePolicy;
@@ -55,6 +57,7 @@ public class RoomService {
         this.paymentLinkService = paymentLinkService;
         this.userRepository = userRepository;
         this.clock = clock;
+        this.roomOptionsCache = roomOptionsCache;
 
     }
 
@@ -286,20 +289,10 @@ public class RoomService {
     @Transactional(readOnly = true)
     public RoomOptionsResponse getOptions() {
 
-        // ① 기간 3개 (WEEK1, WEEK2, WEEK4)
-        List<RoomOptionsResponse.Period> periods = new ArrayList<>();
-        for (PeriodType type : PeriodType.values()) {
-            periods.add(new RoomOptionsResponse.Period(type, type.getDays(), type.getBudgetLimits()));
-        }
-
-        // ② 제외할 수 있는 카테고리만
-        List<RoomOptionsResponse.ExcludableCategory> excludableCategories = new ArrayList<>();
-        for (Categories category : categoriesRepository.findAllByOrderByIdAsc()) {
-            if (category.getExcludable()) {
-                excludableCategories.add(new RoomOptionsResponse.ExcludableCategory(
-                        category.getId(), category.getCode(), category.getName()));
-            }
-        }
+        // ①② 기간 + 제외 가능 카테고리 (Redis 캐시)
+        RoomStaticOptions staticOptions = roomOptionsCache.load();
+        List<RoomOptionsResponse.Period> periods = staticOptions.periods();
+        List<RoomOptionsResponse.ExcludableCategory> excludableCategories = staticOptions.excludableCategories();
 
         // ③ 시작일 범위 (내일 ~ 14일 뒤)
         RoomOptionsResponse.StartDateRange startDateRange =

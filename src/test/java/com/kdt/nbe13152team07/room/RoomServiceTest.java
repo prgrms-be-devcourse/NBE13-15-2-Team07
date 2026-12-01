@@ -74,7 +74,8 @@ class RoomServiceTest {
                 categoriesRepository,
                 paymentLinkService,
                 userRepository,
-                fixedClock);
+                fixedClock,
+                new RoomOptionsCache(categoriesRepository));   // 진짜 객체 (스프링 밖이라 캐시 없이 매번 계산)
     }
 
     // ===== 도우미 =====
