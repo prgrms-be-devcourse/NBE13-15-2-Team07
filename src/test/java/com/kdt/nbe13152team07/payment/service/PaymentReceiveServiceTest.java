@@ -33,7 +33,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.Set;
 
@@ -219,6 +221,24 @@ class PaymentReceiveServiceTest {
         }
 
         @Test
+        void UTC로_온_결제_시각도_한국_시각으로_바꿔서_기록한다() {
+            givenLinkedUser();
+            Participation p = participation(room(RoomStatus.IN_PROGRESS, Set.of()));
+            given(participationRepository.findByActiveUserId(USER_ID)).willReturn(Optional.of(p));
+            given(p.getId()).willReturn(PARTICIPATION_ID);
+            givenCategory();
+            given(expenseService.recordPayment(any())).willReturn(EXPENSE_ID);
+
+            // 2026-03-05 03:00Z = 한국 시각 12:00 (NOW)
+            OffsetDateTime utc = OffsetDateTime.of(2026, 3, 5, 3, 0, 0, 0, ZoneOffset.UTC);
+            service.receive(new PaymentApprovedRequest(TX, FINTECH, 4_500, "카페", MCC_CAFE, utc));
+
+            ArgumentCaptor<RecordPaymentCommand> captor = ArgumentCaptor.forClass(RecordPaymentCommand.class);
+            verify(expenseService).recordPayment(captor.capture());
+            assertThat(captor.getValue().spentAt()).isEqualTo(NOW);   // 03:00이 아니라 12:00
+        }
+
+        @Test
         void 종료일_당일_결제도_기록한다() {
             givenLinkedUser();
             Participation p = participation(room(RoomStatus.IN_PROGRESS, Set.of()));
@@ -355,9 +375,10 @@ class PaymentReceiveServiceTest {
     // ===================================================================================
 
     // 결제 시각만 바꿔 가며 요청을 만든다
-    // 결정 필요 9(approvedAt/paidAt)로 필드 이름이 바뀌어도 record는 순서대로 넣으므로 이 메서드는 그대로 동작
+    // mock-pay처럼 한국 시각에 +09:00을 붙여서 보냄 (paidAt은 OffsetDateTime)
     private PaymentApprovedRequest request(LocalDateTime time) {
-        return new PaymentApprovedRequest(TX, FINTECH, 4_500, "카페", MCC_CAFE, time);
+        return new PaymentApprovedRequest(TX, FINTECH, 4_500, "카페", MCC_CAFE,
+                time.atZone(SEOUL).toOffsetDateTime());
     }
 
     // 통장 → 사용자(USER_ID) 연결
