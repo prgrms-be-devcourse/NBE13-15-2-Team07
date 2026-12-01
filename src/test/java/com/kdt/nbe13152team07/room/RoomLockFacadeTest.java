@@ -141,4 +141,16 @@ class RoomLockFacadeTest {
         assertEquals(ErrorCode.REQUEST_IN_PROGRESS, e.getErrorCode());
         verify(roomService, never()).join(any(), any());
     }
+
+    // ===== R7 참여 취소 =====
+
+    @Test
+    void 참여_취소는_방_락_하나로_감싼다() {
+        lockAlwaysSucceeds();
+
+        facade.leave(ROOM_ID, USER_ID);
+
+        verify(lockManager).executeWithLock(eq(List.of("lock:room:7")), any());
+        verify(roomService).leave(ROOM_ID, USER_ID);
+    }
 }

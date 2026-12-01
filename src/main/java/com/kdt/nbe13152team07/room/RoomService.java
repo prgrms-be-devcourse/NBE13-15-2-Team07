@@ -373,4 +373,31 @@ public class RoomService {
             }
         }
     }
+
+    // R7 시작 전 참여 취소
+    @Transactional
+    public void leave(Long roomId, Long userId) {
+        Room room = roomRepository.findById(roomId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.ROOM_NOT_FOUND));
+
+        Participation participation = participationRepository
+                .findByRoomIdAndUserIdAndStatus(roomId, userId, ParticipationStatus.ACTIVE)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_ROOM_MEMBER));
+
+        LocalDate today = LocalDate.now(clock);
+        if (room.getStatus() != RoomStatus.RECRUITING || !today.isBefore(room.getStartDate())) {
+            throw new BusinessException(ErrorCode.ROOM_NOT_RECRUITING);
+        }
+
+        // ① 참여 행 삭제 (UNIQUE(user_id, room_id) 때문에 상태 변경 대신 삭제 — 멘토링 답에 따라 바뀔 수 있음)
+        participationRepository.delete(participation);
+
+        // ② 다음 날부터 재참여 가능
+        participation.getUser().restrictRejoin(today);
+
+        // ③ 남은 사람이 0명이면 방 닫기
+        if (participationRepository.countByRoomIdAndStatus(roomId, ParticipationStatus.ACTIVE) == 0) {
+            room.delete();
+        }
+    }
 }
