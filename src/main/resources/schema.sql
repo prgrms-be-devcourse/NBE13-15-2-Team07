@@ -23,7 +23,7 @@ CREATE TABLE users
 (
     id                BIGINT       NOT NULL AUTO_INCREMENT,
     kakao_id          VARCHAR(30)  COLLATE utf8mb4_bin NULL,       -- 카카오 회원번호. 탈퇴 시 NULL로 지워 재가입 허용
-    nickname          VARCHAR(20)  NOT NULL,                       -- 입력 규칙 2~12자, 카카오 닉네임 여유분
+    nickname          VARCHAR(20)  NOT NULL,                       -- 입력 규칙 공백 제외 2~10자, 중복 불가, VARCHAR(20)은 카카오 닉네임 여유분
     profile_image_url VARCHAR(500) ,
     role              VARCHAR(20)  NOT NULL,                       -- USER / ADMIN
     created_at        DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -31,6 +31,7 @@ CREATE TABLE users
     rejoinable_from   DATE         NULL,                           -- 참여 취소·포기 다음 날. 이 날짜부터 다시 참여 가능 (NULL이면 제한 없음)
     CONSTRAINT pk_users          PRIMARY KEY (id),
     CONSTRAINT uk_users_kakao_id UNIQUE (kakao_id),           -- NULL끼리는 중복으로 보지 않아 탈퇴자가 여러 명이어도 OK
+    CONSTRAINT uk_users_nickname UNIQUE (nickname),           -- 닉네임 중복 불가 (대소문자 구분 없음, 탈퇴 회원 닉네임도 계속 점유)
     -- 활성 회원은 kakao_id 필수, 탈퇴 회원은 kakao_id가 반드시 비어 있어야 함
     CONSTRAINT ck_users_withdrawal CHECK ((deleted_at IS NULL) = (kakao_id IS NOT NULL))
 ) ENGINE = InnoDB;
