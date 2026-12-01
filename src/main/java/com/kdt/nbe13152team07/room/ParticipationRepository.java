@@ -37,7 +37,8 @@ public interface ParticipationRepository extends JpaRepository<Participation, Lo
     //액티브 userid를 이용해 roomid를 구함
     @Query("select p.room.id from Participation p where p.activeUserId= :userId")
     Optional<Long> findRoomIdByActiveUserId(@Param("userId")Long userId);
-
+    //roomId,userId로 participation 존재 유무 확인
+    Boolean existsByRoomIdAndUserId(Long roomId,Long userId);
     Long user(User user);
     //제외금액과 사용금액으로 나누어 계산
     @Query("""

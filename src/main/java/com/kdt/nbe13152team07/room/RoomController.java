@@ -1,6 +1,9 @@
 package com.kdt.nbe13152team07.room;
 
+import com.kdt.nbe13152team07.ChallengeResult.RankingEntry;
+import com.kdt.nbe13152team07.ChallengeResult.ResultService;
 import com.kdt.nbe13152team07.Participation.ParticipationResponse;
+import com.kdt.nbe13152team07.global.common.PageResponse;
 import com.kdt.nbe13152team07.global.common.SliceResponse;
 import com.kdt.nbe13152team07.global.security.LoginUser;
 import jakarta.validation.Valid;
@@ -18,10 +21,12 @@ public class RoomController {
 
     private final RoomService roomService;
     private final RoomLockFacade roomLockFacade;
+    private final ResultService resultService;
 
-    public RoomController(RoomService roomService, RoomLockFacade roomLockFacade) {
+    public RoomController(RoomService roomService, RoomLockFacade roomLockFacade, ResultService resultService) {
         this.roomService = roomService;
         this.roomLockFacade = roomLockFacade;
+        this.resultService = resultService;
     }
 
     // R2 방 만들기
@@ -85,4 +90,13 @@ public class RoomController {
 
         return ResponseEntity.ok(roomService.getRecruitingRooms(periodType, budgetLimit, pageable));
     }
+    @GetMapping("/{roomId}/ranking")
+    public ResponseEntity<PageResponse<RankingEntry>> getRanking(
+            @AuthenticationPrincipal LoginUser loginUser,
+            @PathVariable Long roomId,
+            @RequestParam(defaultValue="0") int page,
+            @RequestParam(defaultValue="20") int size){
+        return ResponseEntity.ok(resultService.getRanking(roomId,loginUser.userId(),page,size));
+    }
+
 }
