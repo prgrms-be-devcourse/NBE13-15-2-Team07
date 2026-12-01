@@ -1,11 +1,15 @@
 package com.kdt.nbe13152team07.user.controller;
 
+import com.kdt.nbe13152team07.global.common.PageResponse;
 import com.kdt.nbe13152team07.global.security.LoginUser;
 import com.kdt.nbe13152team07.user.dto.MyProfileResponse;
 import com.kdt.nbe13152team07.user.dto.NicknameUpdateRequest;
+import com.kdt.nbe13152team07.user.dto.ParticipationFilter;
+import com.kdt.nbe13152team07.user.dto.ParticipationSummaryResponse;
 import com.kdt.nbe13152team07.user.service.UserService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -39,6 +43,17 @@ public class UserController {
             @Valid @RequestBody NicknameUpdateRequest request
     ) {
         return ResponseEntity.ok(userService.changeNickname(loginUser.userId(), request.nickname()));
+    }
+
+    // 내 방 참여 목록 -> 200 Page (최근 참여순)
+    @GetMapping("/participations")
+    public ResponseEntity<PageResponse<ParticipationSummaryResponse>> getMyParticipations(
+            @AuthenticationPrincipal LoginUser loginUser,
+            @RequestParam("status") ParticipationFilter status,
+            // page, size 자동 생성 (yaml : 기본 20, 최대 50 / 음수 page는 0으로)
+            Pageable pageable
+    ) {
+        return ResponseEntity.ok(userService.getMyParticipations(loginUser.userId(), status, pageable));
     }
 
 }
