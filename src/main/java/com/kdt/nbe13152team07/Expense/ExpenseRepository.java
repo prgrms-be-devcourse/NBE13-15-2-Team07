@@ -1,5 +1,6 @@
 package com.kdt.nbe13152team07.Expense;
 
+import com.kdt.nbe13152team07.Categories.Categories;
 import com.kdt.nbe13152team07.Participation.ExpenseSummary;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Slice;
@@ -12,7 +13,7 @@ import java.time.OffsetDateTime;
 
 public interface ExpenseRepository extends JpaRepository<Expense,Long> {
     Boolean existsByPaymentTxId(String Id);
-    Boolean existsByCategoryId(Long categoryId);
+    Boolean existsByCategoryId(Categories categories);
     //목록
     @Query("""
     select new com.kdt.nbe13152team07.Expense.ExpenseResponse(

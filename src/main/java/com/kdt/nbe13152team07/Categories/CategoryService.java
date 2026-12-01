@@ -93,7 +93,7 @@ public class CategoryService {
             throw new BusinessException(ErrorCode.FORBIDDEN);
         }
        Categories category = categoriesRepository.findById(categoryId).orElseThrow(() -> new BusinessException(ErrorCode.CATEGORY_NOT_FOUND));
-        if (roomRepository.existsByExcludedCategoryId(categoryId) || expenseRepository.existsByCategoryId(categoryId)) {
+        if (roomRepository.existsByExcludedCategoryId(categoryId) || expenseRepository.existsByCategoryId(category)) {
             throw new BusinessException(ErrorCode.CategoryInUseException);
         }
         categoriesRepository.delete(category);
