@@ -12,6 +12,8 @@ import com.kdt.nbe13152team07.room.ParticipationRepository;
 import com.kdt.nbe13152team07.room.Room;
 import com.kdt.nbe13152team07.room.RoomRepository;
 import com.kdt.nbe13152team07.room.RoomStatus;
+import com.kdt.nbe13152team07.user.entity.User;
+import com.kdt.nbe13152team07.user.repository.UserRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -87,6 +89,11 @@ private final Clock clock;
             if(i==0 || tem.saved()!=rankable.get(i-1).saved()){
                 rank=i+1;
             }
+            User user=tem.participation().getUser();
+            if(user.getDeletedAt()==null) {
+                int score = 20 * (rankable.size() - rank + 1) / rankable.size();//스코어 계산
+                tem.participation().getUser().plusPoint(score);
+            }
             results.add(ChallengeResult.ranked(tem.participation(),tem.used(),tem.excluded(),tem.saved(),rank,now));
         }
         for(TemporateResultResponse tem: unranked){
@@ -144,13 +151,16 @@ private final Clock clock;
             throw new BusinessException(ErrorCode.NOT_SETTLED_YET);
         }
         Page<RankingEntry>result=challengeResultRepository.findRanking(roomId, PageRequest.of(page,Math.min(size,100)))
-                .map(r-> new RankingEntry(
+                .map(r-> {
+                    User user=r.getParticipation().getUser();
+                    String nickname=(user.getDeletedAt()!=null) ? "탈퇴한 사용자" :user.getNickname();
+                    return new RankingEntry(
                         r.getRankNo(),
-                        r.getParticipation().getUser().getNickname(),
+                        nickname,
                         r.getSavedAmount(),
-                        r.getParticipation().getUser().getId().equals(userId)
-
-                ));
+                        user.getId().equals(userId));
+                        }
+                );
         return PageResponse.from(result);
     }
     private ExcludedReason decideReason(Participation p,int saved){

@@ -41,6 +41,8 @@ public class User {
     @Column(name = "rejoinable_from")
     private LocalDate rejoinableFrom;
 
+    @Column(name= "tier_score")
+    private int tierScore;
     // 외부에서 new로 만들지 못하게 막고, create()로만 생성
     private User(String kakaoId, String nickname, String profileImageUrl, LocalDateTime createdAt) {
         this.kakaoId = kakaoId;
@@ -48,6 +50,7 @@ public class User {
         this.profileImageUrl = profileImageUrl;
         this.createdAt = createdAt;
         this.role = Role.USER;
+        this.tierScore=0;
     }
 
     // 카카오 첫 로그인 시 새 회원 생성 (role = USER, 가입 시각은 Clock 기준 now)
@@ -80,5 +83,15 @@ public class User {
     public boolean canJoin(LocalDate today) {
         return rejoinableFrom == null || !today.isBefore(rejoinableFrom);
     }
-
+    //티어 포인트 상승
+    public void plusPoint(int point){
+        this.tierScore=Math.max(0,this.tierScore+point);
+    }
+    //티어 포인트 하락(0미만은 되지 않음)
+    public void minusPoint(int point){
+        this.tierScore=Math.max(0,this.tierScore-point);
+    }
+    public Tier getTier(){
+        return Tier.from(tierScore);
+    }
 }

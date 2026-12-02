@@ -3,10 +3,7 @@ package com.kdt.nbe13152team07.user.controller;
 import com.kdt.nbe13152team07.global.common.PageResponse;
 import com.kdt.nbe13152team07.global.security.LoginUser;
 import com.kdt.nbe13152team07.global.security.RefreshTokenCookie;
-import com.kdt.nbe13152team07.user.dto.MyProfileResponse;
-import com.kdt.nbe13152team07.user.dto.NicknameUpdateRequest;
-import com.kdt.nbe13152team07.user.dto.ParticipationFilter;
-import com.kdt.nbe13152team07.user.dto.ParticipationSummaryResponse;
+import com.kdt.nbe13152team07.user.dto.*;
 import com.kdt.nbe13152team07.user.service.UserService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -71,6 +68,11 @@ public class UserController {
                 .header(HttpHeaders.SET_COOKIE, refreshTokenCookie.delete().toString())
                 .build();
 
+    }
+    @GetMapping("/Tier")
+    public ResponseEntity<TierResponse> getTier(@AuthenticationPrincipal LoginUser loginUser){
+        TierResponse res=userService.findTier(loginUser.userId());
+        return  ResponseEntity.ok(res);
     }
 
 }

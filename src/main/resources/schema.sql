@@ -30,6 +30,7 @@ CREATE TABLE users
     created_at        DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     deleted_at        DATETIME     NULL,                           -- 탈퇴 시각 (soft delete, NULL이면 활성 회원)
     rejoinable_from   DATE         NULL,                           -- 참여 취소·포기 다음 날. 이 날짜부터 다시 참여 가능 (NULL이면 제한 없음)
+    tier_score        INT          NOT NULL DEFAULT 0,             -- tier에 활용되는 점수
     CONSTRAINT pk_users          PRIMARY KEY (id),
     CONSTRAINT uk_users_kakao_id UNIQUE (kakao_id),           -- NULL끼리는 중복으로 보지 않아 탈퇴자가 여러 명이어도 OK
     CONSTRAINT uk_users_nickname UNIQUE (nickname),           -- 닉네임 중복 불가 (대소문자 구분 없음, 탈퇴 회원 닉네임도 계속 점유)

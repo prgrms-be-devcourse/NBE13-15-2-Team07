@@ -15,6 +15,8 @@ import com.kdt.nbe13152team07.user.dto.MyProfileResponse;
 import com.kdt.nbe13152team07.user.dto.MyProfileResponse.CurrentParticipation;
 import com.kdt.nbe13152team07.user.dto.ParticipationFilter;
 import com.kdt.nbe13152team07.user.dto.ParticipationSummaryResponse;
+import com.kdt.nbe13152team07.user.dto.TierResponse;
+import com.kdt.nbe13152team07.user.entity.Tier;
 import com.kdt.nbe13152team07.user.entity.User;
 import com.kdt.nbe13152team07.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
@@ -206,6 +208,15 @@ public class UserService {
                         participationService.giveUp(userId);
                     }
                 });
+
+    }
+    //user 포인트, 티어 조회
+    @Transactional(readOnly = true)
+    public TierResponse findTier(Long userId){
+        User user=userRepository.findById(userId).orElseThrow(()-> new BusinessException(ErrorCode.USER_NOT_FOUND));
+        int score=user.getTierScore();
+        Tier tier=user.getTier();
+        return new TierResponse(score,tier);
 
     }
 

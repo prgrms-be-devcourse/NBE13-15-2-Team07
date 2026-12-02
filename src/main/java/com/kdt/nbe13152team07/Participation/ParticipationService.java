@@ -58,6 +58,7 @@ public class ParticipationService {
             ParticipationResult.setGivenUpAt(now);
             ParticipationResult.setRankingExcluded(true);
             user.restrictRejoin(rejoin);
+            user.minusPoint(20);// 포기시, 20점 차감
             userRepository.save(user);
             participationRepository.save(ParticipationResult);
 
