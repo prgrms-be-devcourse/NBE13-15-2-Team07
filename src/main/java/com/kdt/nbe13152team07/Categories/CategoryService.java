@@ -1,5 +1,6 @@
 package com.kdt.nbe13152team07.Categories;
 
+import com.kdt.nbe13152team07.Expense.ExpenseRepository;
 import com.kdt.nbe13152team07.global.config.CacheNames;
 import com.kdt.nbe13152team07.global.error.BusinessException;
 import com.kdt.nbe13152team07.global.error.ErrorCode;
@@ -18,15 +19,18 @@ import java.util.List;
 public class CategoryService {
     private final CategoriesRepository categoriesRepository;
     private final RoomRepository roomRepository;
+    private final ExpenseRepository expenseRepository;
+
     @Autowired
-    public CategoryService(CategoriesRepository categoriesRepository, RoomRepository roomRepository){
+    public CategoryService(CategoriesRepository categoriesRepository, RoomRepository roomRepository, ExpenseRepository expenseRepository){
     this.categoriesRepository=categoriesRepository;
         this.roomRepository = roomRepository;
-}
+        this.expenseRepository = expenseRepository;
+    }
     private Boolean RoleCheck(Role role){
         return role.equals(Role.ADMIN);
     }
-    @CacheEvict(cacheNames=CacheNames.CATEGORIES,allEntries = true)
+    @CacheEvict(cacheNames={CacheNames.CATEGORIES,CacheNames.ROOM_OPTIONS},allEntries = true)
     @Transactional
     public CategoryResponse create(Role role,CategoryCURequest request){
         //계정 권한이 ADMIN인지 확인
@@ -39,7 +43,7 @@ public class CategoryService {
     }
 
     @Transactional
-    @CacheEvict(cacheNames= CacheNames.CATEGORIES,allEntries = true)
+    @CacheEvict(cacheNames= {CacheNames.CATEGORIES,CacheNames.ROOM_OPTIONS},allEntries = true)
     public CategoryResponse  update(Role role,Long categoryId,CategoryCURequest request) {
         //계정 권한이 ADMIN인지 확인
         if(!RoleCheck(role)){
@@ -81,7 +85,7 @@ public class CategoryService {
     }
 
 
-    @CacheEvict(cacheNames=CacheNames.CATEGORIES,allEntries = true)
+    @CacheEvict(cacheNames={CacheNames.CATEGORIES,CacheNames.ROOM_OPTIONS},allEntries = true)
     @Transactional
     public void delete(Role role,Long categoryId) {
         //계정 권한이 ADMIN인지 확인
@@ -89,7 +93,7 @@ public class CategoryService {
             throw new BusinessException(ErrorCode.FORBIDDEN);
         }
        Categories category = categoriesRepository.findById(categoryId).orElseThrow(() -> new BusinessException(ErrorCode.CATEGORY_NOT_FOUND));
-        if (roomRepository.existsByExcludedCategoryId(categoryId)) {
+        if (roomRepository.existsByExcludedCategoryId(categoryId) || expenseRepository.existsByCategoryId(category)) {
             throw new BusinessException(ErrorCode.CategoryInUseException);
         }
         categoriesRepository.delete(category);

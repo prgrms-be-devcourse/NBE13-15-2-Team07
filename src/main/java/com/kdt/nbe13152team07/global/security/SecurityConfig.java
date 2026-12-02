@@ -1,9 +1,13 @@
 package com.kdt.nbe13152team07.global.security;
 
+import com.kdt.nbe13152team07.global.security.oauth.CustomOAuth2UserService;
+import com.kdt.nbe13152team07.global.security.oauth.OAuth2FailureHandler;
+import com.kdt.nbe13152team07.global.security.oauth.OAuth2SuccessHandler;
 import com.kdt.nbe13152team07.payment.security.ApiKeyAuthFilter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -13,7 +17,8 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 import org.springframework.security.web.savedrequest.NullRequestCache;
 
 // Spring Security 전체 규칙 : 경로별 접근 권한, 세션 및 CSRF 끄기, JWT 필터, 401·403 응답 담당 지정
-// 카카오 로그인 체인은 추후 추가 예정
+// 체인 2개 : @Order(1) 카카오 로그인 / @Order(2) 나머지
+// 나눈 이유 : oauth2Login은 state를 세션에 저장해야 하는데 API 체인은 세션을 안 씀
 @Configuration
 @RequiredArgsConstructor
 public class SecurityConfig {
@@ -22,9 +27,49 @@ public class SecurityConfig {
     private final JwtEntryPoint jwtEntryPoint;                      // 401 담당 (인증 없음, 만료, 위조)
     private final JwtAccessDeniedHandler jwtAccessDeniedHandler;    // 403 담당 (role 부족)
     private final ApiKeyAuthFilter apiKeyAuthFilter;                // 결제 서버 API 키 검사
+    private final CustomOAuth2UserService customOAuth2UserService;  // 카카오 회원 찾기, 가입
+    private final OAuth2SuccessHandler oAuth2SuccessHandler;        // 로그인 성공 : 토큰 발급, 쿠키, 리다이렉트
+    private final OAuth2FailureHandler oAuth2FailureHandler;        // 로그인 실패 : 실패 페이지로 리다이렉트
+
+    // 카카오 로그인 전용 체인 (좁은 체인을 먼저 둬야 API 체인이 가로채지 않기 때문에 가장 먼저 배치)
+    // Order(1) : 제일 먼저 검사
+    @Bean
+    @Order(1)
+    public SecurityFilterChain oauthFilterChain(HttpSecurity http) throws Exception {
+
+        http
+                // 이 두 경로만 이 체인이 처리
+                .securityMatcher("/oauth2/**", "/login/oauth2/**")
+
+                // 콜백은 카카오가 보내는 GET이라 CSRF 대상이 아님 (위조 방지는 state가 담당)
+                .csrf(AbstractHttpConfigurer::disable)
+                // state, PKCE를 세션에 저장해야 해서 필요할 때만 세션 사용 (이 체인에만 적용, 핸들러에서는 삭제)
+                .sessionManagement(session ->
+                        session.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
+                .formLogin(AbstractHttpConfigurer::disable)
+                .httpBasic(AbstractHttpConfigurer::disable)
+                .logout(AbstractHttpConfigurer::disable)
+
+                // 로그인 전 단계라 전부 허용
+                .authorizeHttpRequests(auth ->
+                        auth.anyRequest().permitAll())
+
+                .oauth2Login(oauth ->
+                        // 카카오 사용자 정보를 받은 뒤 CustomOAuth2UserService로 회원 처리
+                        oauth.userInfoEndpoint(userInfo ->
+                                userInfo.userService(customOAuth2UserService))
+                                // 성공 : 토큰 발급, 쿠키, 리다이렉트 / 실패 : 실패 페이지로 리다이렉트
+                                .successHandler(oAuth2SuccessHandler)
+                                .failureHandler(oAuth2FailureHandler)
+                );
+
+        return http.build();
+
+    }
 
     // API 요청에 적용되는 보안 filterChain
-    @Bean       // -> 반환한 체인을 Spring Security가 모든 요청에 적용
+    @Bean       // -> OAuth 체인에 안 걸린 나머지 모든 요청에 적용
+    @Order(2)
     public SecurityFilterChain apiFilterChain(HttpSecurity http) throws Exception {
 
         // http : 규칙을 쌓는 도구

@@ -1,6 +1,9 @@
 package com.kdt.nbe13152team07.room;
 
+import com.kdt.nbe13152team07.global.error.BusinessException;
+import com.kdt.nbe13152team07.global.error.ErrorCode;
 import jakarta.persistence.*;
+import org.hibernate.annotations.BatchSize;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -66,6 +69,7 @@ public class Room {
 
     // 지출 합계에서 뺄 카테고리 ID 목록 (공과금·월세·통신비·교통비 중 0~4개)
     // room_excluded_category(room_id, category_id) 테이블에 따로 저장된다
+    @BatchSize(size = 50)
     @ElementCollection
     @CollectionTable(name = "room_excluded_category",
             joinColumns = @JoinColumn(name = "room_id"))
@@ -76,6 +80,7 @@ public class Room {
     protected Room() {
 
     }
+
 
     /**
      * 방을 새로 만든다 (R2). 상태는 RECRUITING으로 시작한다.
@@ -147,10 +152,7 @@ public class Room {
 
     // 제외 카테고리 ID 목록. 밖에서 고칠 수 없도록 읽기 전용 복사본을 돌려준다
     public Set<Long> getExcludedCategoryIds() {
-
-
         return Set.copyOf(excludedCategoryIds);
-
     }
 
     // 시작일 스케줄러: 모집 중인 방을 진행 중으로
@@ -167,6 +169,19 @@ public class Room {
             throw new IllegalStateException("모집 중이거나 진행 중인 방만 닫을 수 있습니다. 현재 상태: " + this.status);
         }
         this.status = RoomStatus.DELETED;
+    }
+    //방의 마감일이 지나서, settling으로 상태 변경
+    public void settling(){
+        if(this.status!=RoomStatus.IN_PROGRESS){
+            throw new BusinessException(ErrorCode.ROOM_NOT_PROGRESS);
+        }
+        this.status=RoomStatus.SETTLING;
+    }
+    public void settled(){
+        if(this.status!=RoomStatus.SETTLING){
+            throw new IllegalStateException("마감된 방만 집계를 할 수 있습니다.");
+        }
+        this.status=RoomStatus.SETTLED;
     }
 
 

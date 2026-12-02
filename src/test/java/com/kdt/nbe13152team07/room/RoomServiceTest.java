@@ -20,12 +20,10 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.SliceImpl;
+import org.springframework.test.util.ReflectionTestUtils;
 
-import java.time.Clock;
-import java.time.Instant;
-import java.time.LocalDate;
-import java.time.LocalDateTime;
-import java.time.ZoneId;
+import java.time.*;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -33,8 +31,7 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.*;
 
 /*
  * RoomService 단위 테스트 (DB·스프링 없이 Mockito로 실행)
@@ -73,7 +70,8 @@ class RoomServiceTest {
                 categoriesRepository,
                 paymentLinkService,
                 userRepository,
-                fixedClock);
+                fixedClock,
+                new RoomOptionsCache(categoriesRepository));   // 진짜 객체 (스프링 밖이라 캐시 없이 매번 계산)
     }
 
     // ===== 도우미 =====
@@ -539,9 +537,15 @@ class RoomServiceTest {
         given(roomRepository.findRecruitingRooms(RoomStatus.RECRUITING, Visibility.PUBLIC, TODAY,
                 PeriodType.WEEK1, 100000, pageable))
                 .willReturn(new SliceImpl<>(List.of(room), pageable, true));
-        given(participationRepository.countByRoomIdAndStatus(any(), any())).willReturn(5L);
+        // 참여자 수는 한 번에 조회 → 결과 한 줄 = [방 id, 참여자 수]
+        // (new Room(...)은 id가 null이라, 키를 room.getId()로 맞춰 Map에서 꺼낼 수 있게 함)
+        given(participationRepository.countActiveByRoomIds(any(), any()))
+                .willReturn(List.<Object[]>of(new Object[]{room.getId(), 5L}));
+        // Categories는 id를 생성자로 받지 않음 → 테스트에서만 직접 넣기 (이름 Map의 키로 쓰임)
+        Categories utility = new Categories("UTILITY", "공과금", true);
+        ReflectionTestUtils.setField(utility, "id", 6L);
         given(categoriesRepository.findAllById(Set.of(6L)))
-                .willReturn(List.of(new Categories("UTILITY", "공과금", true)));
+                .willReturn(List.of(utility));
 
         SliceResponse<RoomSummaryResponse> result = roomService.getRecruitingRooms(PeriodType.WEEK1, 100000, pageable);
 
@@ -555,6 +559,73 @@ class RoomServiceTest {
         assertTrue(result.hasNext());
         assertEquals(0, result.page());
         assertEquals(20, result.size());
+        // R3에서는 방마다 COUNT 하지 않는다 (N+1 제거)
+        verify(participationRepository, never()).countByRoomIdAndStatus(any(), any());
+    }
+    @Test
+    void 참여자_수는_방_id로_찾고_결과에_없는_방은_0명이다() {
+        Pageable pageable = PageRequest.of(0, 20);
+        Room room1 = new Room("방1", PeriodType.WEEK1, Visibility.PUBLIC, 100000, 20,
+                LocalDate.of(2026, 11, 30), LocalDate.of(2026, 12, 6), null, Set.of());
+        Room room2 = new Room("방2", PeriodType.WEEK1, Visibility.PUBLIC, 100000, 20,
+                LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 7), null, Set.of());
+        // id는 DB가 만들어서 단위 테스트에서는 null → 테스트에서만 직접 넣기
+        ReflectionTestUtils.setField(room1, "id", 1L);
+        ReflectionTestUtils.setField(room2, "id", 2L);
+
+        given(roomRepository.findRecruitingRooms(RoomStatus.RECRUITING, Visibility.PUBLIC, TODAY,
+                null, null, pageable))
+                .willReturn(new SliceImpl<>(List.of(room1, room2), pageable, false));
+        // 서비스가 두 방의 id를 모아 "한 번" 넘겨야 이 stub이 맞는다
+        // 1번 방만 5명, 2번 방은 결과에 없음 (참여자 0명이면 GROUP BY 결과에 행이 없다)
+        given(participationRepository.countActiveByRoomIds(List.of(1L, 2L), ParticipationStatus.ACTIVE))
+                .willReturn(List.<Object[]>of(new Object[]{1L, 5L}));
+
+        SliceResponse<RoomSummaryResponse> result = roomService.getRecruitingRooms(null, null, pageable);
+
+        assertEquals(5L, result.content().get(0).memberCount(), "1번 방은 조회 결과의 5명");
+        assertEquals(0L, result.content().get(1).memberCount(), "결과에 없는 2번 방은 0명");
+        // 방이 2개여도 COUNT 쿼리는 한 번
+        verify(participationRepository, times(1)).countActiveByRoomIds(any(), any());
+    }
+
+    @Test
+    void 카테고리_이름은_모든_방의_id를_모아_한_번만_조회한다() {
+        // given: 방1 {6, 8}, 방2 {8, 9} → 8이 겹친다
+        Pageable pageable = PageRequest.of(0, 20);
+        Room room1 = new Room("방1", PeriodType.WEEK1, Visibility.PUBLIC, 100000, 20,
+                LocalDate.of(2026, 11, 30), LocalDate.of(2026, 12, 6), null, Set.of(6L, 8L));
+        Room room2 = new Room("방2", PeriodType.WEEK1, Visibility.PUBLIC, 100000, 20,
+                LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 7), null, Set.of(8L, 9L));
+        ReflectionTestUtils.setField(room1, "id", 1L);
+        ReflectionTestUtils.setField(room2, "id", 2L);
+
+        // Categories는 id를 생성자로 받지 않음 → 테스트에서만 직접 넣기
+        Categories utility = new Categories("UTILITY", "공과금", true);
+        Categories telecom = new Categories("TELECOM", "통신비", true);
+        Categories transport = new Categories("TRANSPORT", "교통비", true);
+        ReflectionTestUtils.setField(utility, "id", 6L);
+        ReflectionTestUtils.setField(telecom, "id", 8L);
+        ReflectionTestUtils.setField(transport, "id", 9L);
+
+        given(roomRepository.findRecruitingRooms(RoomStatus.RECRUITING, Visibility.PUBLIC, TODAY,
+                null, null, pageable))
+                .willReturn(new SliceImpl<>(List.of(room1, room2), pageable, false));
+        given(participationRepository.countActiveByRoomIds(any(), any())).willReturn(List.of());
+        // 서비스가 두 방의 카테고리 id를 합쳐(겹치는 8은 한 번) 넘겨야 이 stub이 맞는다
+        given(categoriesRepository.findAllById(Set.of(6L, 8L, 9L)))
+                .willReturn(List.of(utility, telecom, transport));
+
+        // when
+        SliceResponse<RoomSummaryResponse> result = roomService.getRecruitingRooms(null, null, pageable);
+
+        // then: Set 순서가 보장되지 않으므로 순서와 무관하게 비교
+        assertEquals(Set.of("공과금", "통신비"), new HashSet<>(result.content().get(0).excludedCategories()),
+                "방1은 공과금·통신비");
+        assertEquals(Set.of("통신비", "교통비"), new HashSet<>(result.content().get(1).excludedCategories()),
+                "방2는 통신비·교통비");
+        // 방이 2개여도 카테고리 조회는 한 번
+        verify(categoriesRepository, times(1)).findAllById(any());
     }
 
     @Test
@@ -568,85 +639,171 @@ class RoomServiceTest {
 
         assertTrue(result.content().isEmpty(), "빈 목록도 200 + 빈 content (명세 공통 규칙)");
         assertFalse(result.hasNext());
+        // 빈 목록이면 참여자 수 조회 자체를 하지 않는다
+        verify(participationRepository, never()).countActiveByRoomIds(any(), any());
     }
 
-    // ===== 시작일 스케줄러 (startRooms) =====
+    // ===== 시작일 스케줄러 (findRoomIdsToStart + startRoom, 방마다 트랜잭션) =====
 
     private Room recruitingRoom(String title) {
         return new Room(title, PeriodType.WEEK1, Visibility.PUBLIC, 100000, 20,
                 TODAY, TODAY.plusDays(6), null, Set.of());
     }
 
-    // 저장소에 RECRUITING과 오늘(11/24)이 그대로 넘어가야 이 방들이 나온다 (다른 값이면 Mockito가 실패시킴)
-    private void givenRoomsStartingToday(Room... rooms) {
+    @Test
+    void 시작일이_된_모집_중인_방의_id만_모은다() {
+        Room first = mock(Room.class);
+        Room second = mock(Room.class);
+        given(first.getId()).willReturn(7L);
+        given(second.getId()).willReturn(8L);
+        // 저장소에 RECRUITING과 오늘(11/24)이 그대로 넘어가야 이 방들이 나온다
         given(roomRepository.findAllByStatusAndStartDateLessThanEqual(RoomStatus.RECRUITING, TODAY))
-                .willReturn(List.of(rooms));
+                .willReturn(List.of(first, second));
+
+        assertEquals(List.of(7L, 8L), roomService.findRoomIdsToStart(TODAY));
     }
 
     @Test
-    void 시작일에_2명_이상이면_방을_시작한다() {
+    void 방_하나_처리_2명_이상이면_시작한다() {
         Room room = recruitingRoom("두 명 방");
-        givenRoomsStartingToday(room);
-        given(participationRepository.countByRoomIdAndStatus(any(), any())).willReturn(2L);
+        given(roomRepository.findById(ROOM_ID)).willReturn(Optional.of(room));
+        given(participationRepository.countByRoomIdAndStatus(ROOM_ID, ParticipationStatus.ACTIVE)).willReturn(2L);
 
-        roomService.startRooms(TODAY);
+        roomService.startRoom(ROOM_ID, TODAY);
 
         assertEquals(RoomStatus.IN_PROGRESS, room.getStatus());
         verify(participationRepository, never()).findAllByRoomIdAndStatusOrderByJoinedAtAsc(any(), any());
     }
 
     @Test
-    void 시작일에_1명이면_방을_닫고_남은_참여자를_ROOM_CANCELED로_바꾼다() {
+    void 방_하나_처리_1명이면_닫고_남은_참여자를_ROOM_CANCELED로_바꾼다() {
         // 경계값: 최소 인원 2명보다 한 명 적음
         Room room = recruitingRoom("혼자 남은 방");
         Participation alone = new Participation(
                 User.create("1001", "혼자", null, LocalDateTime.now(fixedClock)), room, LocalDateTime.now(fixedClock));
-        givenRoomsStartingToday(room);
-        given(participationRepository.countByRoomIdAndStatus(any(), any())).willReturn(1L);
-        given(participationRepository.findAllByRoomIdAndStatusOrderByJoinedAtAsc(any(), any()))
+        given(roomRepository.findById(ROOM_ID)).willReturn(Optional.of(room));
+        given(participationRepository.countByRoomIdAndStatus(ROOM_ID, ParticipationStatus.ACTIVE)).willReturn(1L);
+        given(participationRepository.findAllByRoomIdAndStatusOrderByJoinedAtAsc(ROOM_ID, ParticipationStatus.ACTIVE))
                 .willReturn(List.of(alone));
 
-        roomService.startRooms(TODAY);
+        roomService.startRoom(ROOM_ID, TODAY);
 
         assertEquals(RoomStatus.DELETED, room.getStatus());
         assertEquals(ParticipationStatus.ROOM_CANCELED, alone.getStatus(), "다른 방에 들어갈 수 있게 풀어 줌");
     }
 
     @Test
-    void 시작일에_0명이면_방을_닫는다() {
+    void 방_하나_처리_0명이면_닫는다() {
         Room room = recruitingRoom("빈 방");
-        givenRoomsStartingToday(room);
-        given(participationRepository.countByRoomIdAndStatus(any(), any())).willReturn(0L);
-        given(participationRepository.findAllByRoomIdAndStatusOrderByJoinedAtAsc(any(), any()))
+        given(roomRepository.findById(ROOM_ID)).willReturn(Optional.of(room));
+        given(participationRepository.countByRoomIdAndStatus(ROOM_ID, ParticipationStatus.ACTIVE)).willReturn(0L);
+        given(participationRepository.findAllByRoomIdAndStatusOrderByJoinedAtAsc(ROOM_ID, ParticipationStatus.ACTIVE))
                 .willReturn(List.of());
 
-        roomService.startRooms(TODAY);
+        roomService.startRoom(ROOM_ID, TODAY);
 
         assertEquals(RoomStatus.DELETED, room.getStatus());
     }
 
     @Test
-    void 방이_여러_개면_방마다_따로_판단한다() {
-        Room full = recruitingRoom("다섯 명 방");
-        Room lonely = recruitingRoom("한 명 방");
-        givenRoomsStartingToday(full, lonely);
-        // 첫 번째 방 5명, 두 번째 방 1명 (부르는 순서대로 돌려줌)
-        given(participationRepository.countByRoomIdAndStatus(any(), any())).willReturn(5L, 1L);
-        given(participationRepository.findAllByRoomIdAndStatusOrderByJoinedAtAsc(any(), any()))
-                .willReturn(List.of());
+    void 이미_처리된_방은_건너뛴다() {
+        // 다른 실행(다른 서버·재실행)이 먼저 시작시킨 경우 → 멱등: 아무것도 하지 않음
+        Room room = recruitingRoom("이미 시작된 방");
+        room.start();
+        given(roomRepository.findById(ROOM_ID)).willReturn(Optional.of(room));
 
-        roomService.startRooms(TODAY);
+        roomService.startRoom(ROOM_ID, TODAY);
 
-        assertEquals(RoomStatus.IN_PROGRESS, full.getStatus());
-        assertEquals(RoomStatus.DELETED, lonely.getStatus());
+        assertEquals(RoomStatus.IN_PROGRESS, room.getStatus(), "예외 없이 그대로");
+        verify(participationRepository, never()).countByRoomIdAndStatus(any(), any());
     }
 
     @Test
-    void 시작일이_된_방이_없으면_아무것도_하지_않는다() {
-        givenRoomsStartingToday();
+    void 처리하려는_방이_없으면_404_예외() {
+        // 스케줄러는 이 예외를 잡아 로그만 남기고 다음 방으로 넘어간다 (RoomSchedulerTest)
+        given(roomRepository.findById(ROOM_ID)).willReturn(Optional.empty());
 
-        roomService.startRooms(TODAY);
+        assertEquals(ErrorCode.ROOM_NOT_FOUND, errorCodeOf(() -> roomService.startRoom(ROOM_ID, TODAY)));
+    }
 
-        verify(participationRepository, never()).countByRoomIdAndStatus(any(), any());
+    // ===== R7 시작 전 참여 취소 =====
+
+    private Participation participationOf(User user, Room room) {
+        return new Participation(user, room, LocalDateTime.now(fixedClock));
+    }
+
+    @Test
+    void 다른_사람이_남아_있으면_내_참여만_삭제하고_방은_그대로다() {
+        Room room = room(Visibility.PUBLIC, null);   // 시작일 11/30 (오늘 11/24보다 뒤)
+        Participation mine = participationOf(User.create("1001", "나", null, LocalDateTime.now(fixedClock)), room);
+        given(roomRepository.findById(ROOM_ID)).willReturn(Optional.of(room));
+        given(participationRepository.findByRoomIdAndUserIdAndStatus(ROOM_ID, USER_ID, ParticipationStatus.ACTIVE))
+                .willReturn(Optional.of(mine));
+        given(participationRepository.countByRoomIdAndStatus(ROOM_ID, ParticipationStatus.ACTIVE)).willReturn(2L);
+
+        roomService.leave(ROOM_ID, USER_ID);
+
+        verify(participationRepository).delete(mine);
+        assertEquals(RoomStatus.RECRUITING, room.getStatus());
+    }
+
+    @Test
+    void 마지막_사람이_나가면_방을_닫는다() {
+        Room room = room(Visibility.PUBLIC, null);
+        Participation mine = participationOf(User.create("1001", "나", null, LocalDateTime.now(fixedClock)), room);
+        given(roomRepository.findById(ROOM_ID)).willReturn(Optional.of(room));
+        given(participationRepository.findByRoomIdAndUserIdAndStatus(ROOM_ID, USER_ID, ParticipationStatus.ACTIVE))
+                .willReturn(Optional.of(mine));
+        given(participationRepository.countByRoomIdAndStatus(ROOM_ID, ParticipationStatus.ACTIVE)).willReturn(0L);
+
+        roomService.leave(ROOM_ID, USER_ID);
+
+        assertEquals(RoomStatus.DELETED, room.getStatus(), "0명이 되면 room.delete()");
+    }
+
+    @Test
+    void 취소하면_다음_날부터_다시_참여할_수_있다() {
+        // canJoin(묻기)이 아니라 restrictRejoin(기록하기)을 불렀는지 확인하는 테스트
+        Room room = room(Visibility.PUBLIC, null);
+        User me = User.create("1001", "나", null, LocalDateTime.now(fixedClock));
+        given(roomRepository.findById(ROOM_ID)).willReturn(Optional.of(room));
+        given(participationRepository.findByRoomIdAndUserIdAndStatus(ROOM_ID, USER_ID, ParticipationStatus.ACTIVE))
+                .willReturn(Optional.of(participationOf(me, room)));
+        given(participationRepository.countByRoomIdAndStatus(ROOM_ID, ParticipationStatus.ACTIVE)).willReturn(1L);
+
+        roomService.leave(ROOM_ID, USER_ID);
+
+        assertFalse(me.canJoin(TODAY), "오늘은 다시 참여할 수 없음");
+        assertTrue(me.canJoin(TODAY.plusDays(1)), "내일부터 참여 가능");
+    }
+
+    @Test
+    void 없는_방에서_취소하면_404() {
+        given(roomRepository.findById(ROOM_ID)).willReturn(Optional.empty());
+
+        assertEquals(ErrorCode.ROOM_NOT_FOUND, errorCodeOf(() -> roomService.leave(ROOM_ID, USER_ID)));
+        verify(participationRepository, never()).delete(any());
+    }
+
+    @Test
+    void 참여_중이_아닌_방에서_취소하면_403() {
+        given(roomRepository.findById(ROOM_ID)).willReturn(Optional.of(room(Visibility.PUBLIC, null)));
+        given(participationRepository.findByRoomIdAndUserIdAndStatus(ROOM_ID, USER_ID, ParticipationStatus.ACTIVE))
+                .willReturn(Optional.empty());
+
+        assertEquals(ErrorCode.NOT_ROOM_MEMBER, errorCodeOf(() -> roomService.leave(ROOM_ID, USER_ID)));
+        verify(participationRepository, never()).delete(any());
+    }
+
+    @Test
+    void 시작일_당일부터는_취소할_수_없다_409() {
+        // 시작한 뒤에는 R7(취소)이 아니라 P2(포기)로
+        Room startsToday = recruitingRoom("오늘 시작");   // 시작일 = 오늘(11/24)
+        given(roomRepository.findById(ROOM_ID)).willReturn(Optional.of(startsToday));
+        given(participationRepository.findByRoomIdAndUserIdAndStatus(ROOM_ID, USER_ID, ParticipationStatus.ACTIVE))
+                .willReturn(Optional.of(participationOf(User.create("1001", "나", null, LocalDateTime.now(fixedClock)), startsToday)));
+
+        assertEquals(ErrorCode.ROOM_NOT_RECRUITING, errorCodeOf(() -> roomService.leave(ROOM_ID, USER_ID)));
+        verify(participationRepository, never()).delete(any());
     }
 }

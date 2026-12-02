@@ -1,6 +1,5 @@
 package com.kdt.nbe13152team07.Participation;
 
-import com.kdt.nbe13152team07.Expense.ExpenseRepository;
 import com.kdt.nbe13152team07.global.error.BusinessException;
 import com.kdt.nbe13152team07.global.error.ErrorCode;
 import com.kdt.nbe13152team07.room.ParticipationRepository;
@@ -59,13 +58,14 @@ public class ParticipationService {
             ParticipationResult.setGivenUpAt(now);
             ParticipationResult.setRankingExcluded(true);
             user.restrictRejoin(rejoin);
+            user.minusPoint(20);// 포기시, 20점 차감
             userRepository.save(user);
             participationRepository.save(ParticipationResult);
 
             long count=participationRepository.countByRoomIdAndStatus(room.getId(),ParticipationStatus.ACTIVE);
            if(count==1){
-               Participation leftPerson=participationRepository.findByRoomIdAndStatus(room.getId(),ParticipationStatus.ACTIVE).orElseThrow(()->new BusinessException(ErrorCode.PARTICIPATION_NOT_FOUND));
-               leftPerson.setStatus(ParticipationStatus.COMPLETED);
+               Participation leftPerson=participationRepository.findByRoomIdAndStatus(room.getId(),ParticipationStatus.ACTIVE).getFirst();
+               leftPerson.setStatus(ParticipationStatus.ROOM_CANCELED);
                room.delete();
            }else if(count==0){
                room.delete();
@@ -90,12 +90,14 @@ public class ParticipationService {
        int limitAmount=room.getBudgetLimit();
        ExpenseSummary summary=participationRepository.summarize(participation,room.getExcludedCategoryIds());
        int amount=limitAmount-summary.usedAmount();
-       Long leftDays= ChronoUnit.DAYS.between(room.getEndDate(),LocalDate.now(clock))+1;
-       Long recommendAmount=0L;
+       LocalDate startDate=room.getStartDate();
+       LocalDate endDate=room.getEndDate();
+       long leftDays= ChronoUnit.DAYS.between(LocalDate.now(clock),endDate)+1;
+       long recommendAmount=0L;
        if(leftDays!=0 && amount>=0){
            recommendAmount=amount/leftDays;
        }
-       return new DashBoardResponse(summary.usedAmount(),summary.excludedAmount(),amount,leftDays,recommendAmount);
+       return new DashBoardResponse(room.getId(),limitAmount,summary.usedAmount(),summary.excludedAmount(),amount,startDate,endDate,leftDays,recommendAmount);
 
     }
     private ParticipationResponse toResponse(Participation participation,LocalDate date){
