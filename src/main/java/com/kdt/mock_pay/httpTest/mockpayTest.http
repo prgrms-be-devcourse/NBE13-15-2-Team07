@@ -1,0 +1,21 @@
+### 회원1 통장
+POST http://localhost:8081/mock-pay/accounts
+Content-Type: application/json
+
+{"ownerName": "회원1"}
+
+> {% client.global.set("account1", response.body.fintechUseNum); %}
+
+### 회원1 입금 (8-4 결제에 쓸 돈)
+POST http://localhost:8081/mock-pay/accounts/{{account1}}/deposits
+Content-Type: application/json
+
+{"amount": 500000}
+
+### 회원2 통장
+POST http://localhost:8081/mock-pay/accounts
+Content-Type: application/json
+
+{"ownerName": "회원2"}
+
+> {% client.global.set("account2", response.body.fintechUseNum); %}

@@ -1,0 +1,41 @@
+server:
+  port: 8081                     # 우리 서버는 8080
+
+spring:
+  application:
+    name: mock-pay
+  config:
+    import: optional:file:.env[.properties]   # 이 프로젝트 루트의 .env를 설정 파일로 불러옴
+
+  # Docker로 띄운 모의 결제 전용 MySQL. 포트는 .env의 DB_PORT
+  datasource:
+    url: jdbc:mysql://127.0.0.1:${DB_PORT:3308}/mock_pay?serverTimezone=Asia/Seoul&characterEncoding=UTF-8
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate         # 테이블은 SQL 스크립트로 만들고, JPA는 엔티티와 맞는지 검사만
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: Asia/Seoul
+
+  data:
+    web:
+      pageable:
+        default-page-size: 20    # M6 결제 내역: size 기본 20
+        max-page-size: 50        # size 최대 50
+
+  jackson:
+    time-zone: Asia/Seoul
+
+# 우리 서버(가맹점) 호출 설정 - 6단계에서 사용
+mock-pay:
+  merchant:
+    base-url: ${MERCHANT_BASE_URL:http://localhost:8080}
+    api-key: ${PAYMENT_API_KEY}  # 우리 서버 payment.api-key와 같은 값
+    connect-timeout: 3s
+    read-timeout: 5s

@@ -1,0 +1,68 @@
+### [연결 확인] 통장 만들기
+POST http://localhost:8081/mock-pay/accounts
+Content-Type: application/json
+
+{"ownerName": "연결확인"}
+
+> {% client.global.set("pingAccount", response.body.fintechUseNum); %}
+
+### [연결 확인] 결제 만들기
+POST http://localhost:8081/mock-pay/accounts/{{pingAccount}}/payments
+Content-Type: application/json
+
+{"amount": 1000, "merchantName": "연결확인", "merchantCategoryCode": "5812",
+  "paidAt": "2026-01-01T12:00:00+09:00"}
+
+> {% client.global.set("pingTx", response.body.transactionId); %}
+
+### [연결 확인] 입금 후 승인 → APPROVED가 나오면 연결 성공
+POST http://localhost:8081/mock-pay/accounts/{{pingAccount}}/deposits
+Content-Type: application/json
+
+{"amount": 10000}
+
+###
+POST http://localhost:8081/mock-pay/payments/{{pingTx}}/approve
+
+
+### [원인 확인] X1 직접 호출
+POST http://localhost:8080/api/external/payments
+X-API-KEY: dummy-payment-key
+Content-Type: application/json
+
+{
+  "transactionId": "tx_20261201_DIRECT01",
+  "fintechUseNum": "680632066906043629419177",
+  "amount": 1000,
+  "merchantName": "연결확인",
+  "merchantCategoryCode": "5812",
+  "paidAt": "2026-01-01T12:00:00+09:00"
+}
+
+### [원인 확인] 오프셋 없이 X1 직접 호출
+POST http://localhost:8080/api/external/payments
+X-API-KEY: dummy-payment-key
+Content-Type: application/json
+
+{
+  "transactionId": "tx_20261201_DIRECT02",
+  "fintechUseNum": "680632066906043629419177",
+  "amount": 1000,
+  "merchantName": "연결확인",
+  "merchantCategoryCode": "5812",
+  "paidAt": "2026-01-01T12:00:00"
+}
+
+### [원인 확인] X1 직접 호출 (새 거래 ID)
+POST http://localhost:8080/api/external/payments
+X-API-KEY: dummy-payment-key
+Content-Type: application/json
+
+{
+  "transactionId": "tx_20261201_DIRECT03",
+  "fintechUseNum": "680632066906043629419177",
+  "amount": 1000,
+  "merchantName": "연결확인",
+  "merchantCategoryCode": "5812",
+  "paidAt": "2026-01-01T12:00:00"
+}

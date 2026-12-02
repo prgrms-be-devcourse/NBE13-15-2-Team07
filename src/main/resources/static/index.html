@@ -1,0 +1,280 @@
+ㅊ<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mock Pay 콘솔</title>
+<style>
+  :root { --bg:#f5f6f8; --card:#fff; --text:#1c1e21; --muted:#6b7280; --line:#e5e7eb; --brand:#2f6fed; --ok:#16a34a; --warn:#d97706; --bad:#dc2626; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#14161a; --card:#1d2026; --text:#e8eaed; --muted:#9aa0a6; --line:#2e3238; --brand:#6d9bff; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.5 -apple-system,"Segoe UI","Malgun Gothic",sans-serif; }
+  header { padding:16px 24px; border-bottom:1px solid var(--line); background:var(--card); display:flex; gap:16px; align-items:baseline; flex-wrap:wrap; }
+  header h1 { font-size:18px; margin:0; }
+  header .muted { color:var(--muted); }
+  main { max-width:1100px; margin:0 auto; padding:16px; display:grid; gap:16px; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; display:flex; flex-direction:column; gap:10px; }
+  .card.wide { grid-column:1/-1; }
+  h2 { font-size:15px; margin:0; }
+  label { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--muted); }
+  input, select, button { font:inherit; padding:8px 10px; border-radius:6px; border:1px solid var(--line); background:var(--card); color:var(--text); }
+  input:focus, select:focus { outline:2px solid var(--brand); outline-offset:-1px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:end; }
+  .row > label { flex:1 1 130px; }
+  button { cursor:pointer; background:var(--brand); border-color:var(--brand); color:#fff; font-weight:600; }
+  button.ghost { background:transparent; color:var(--text); border-color:var(--line); font-weight:500; }
+  button.bad { background:var(--bad); border-color:var(--bad); }
+  button.ok { background:var(--ok); border-color:var(--ok); }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:8px 6px; border-bottom:1px solid var(--line); vertical-align:middle; }
+  th { color:var(--muted); font-weight:600; font-size:12px; }
+  td.num { text-align:right; font-variant-numeric:tabular-nums; }
+  .mono { font-family:ui-monospace,Consolas,monospace; font-size:12px; word-break:break-all; }
+  .badge { display:inline-block; padding:2px 8px; border-radius:999px; font-size:12px; font-weight:600; color:#fff; }
+  .PENDING { background:#6b7280; } .APPROVED { background:var(--ok); } .CANCELED { background:#0ea5e9; }
+  .REJECTED { background:var(--warn); } .FAILED { background:var(--bad); }
+  .hint { color:var(--muted); font-size:12px; }
+  #log { max-height:260px; overflow:auto; display:flex; flex-direction:column; gap:6px; }
+  .entry { border:1px solid var(--line); border-radius:6px; padding:6px 8px; }
+  .entry .head { display:flex; gap:8px; font-weight:600; }
+  .entry pre { margin:4px 0 0; white-space:pre-wrap; word-break:break-all; font-size:12px; color:var(--muted); }
+  .s2 { color:var(--ok); } .s4 { color:var(--warn); } .s5 { color:var(--bad); }
+  .actions { display:flex; gap:6px; }
+  .actions button { padding:4px 8px; font-size:12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Mock Pay 콘솔</h1>
+  <span class="muted">가짜 결제사 서버(:8081)를 화면에서 조작합니다. 승인하면 우리 서버로 X1, 취소하면 X2가 전송돼요.</span>
+</header>
+<main>
+
+  <section class="card">
+    <h2>① 통장 (M1 · M7)</h2>
+    <label>사용할 통장
+      <select id="acct"></select>
+    </label>
+    <div id="acctInfo" class="hint">통장이 없으면 아래에서 만들어 주세요.</div>
+    <div class="row">
+      <label>예금주 (필수, 30자 이하)<input id="ownerName" value="웹테스트"></label>
+      <label>은행명 (선택)<input id="bankname" placeholder="모의은행"></label>
+      <button id="btnCreateAcct">통장 만들기</button>
+    </div>
+    <div class="row">
+      <label>입금액 (1 ~ 10,000,000)<input id="depAmount" type="number" value="100000" min="1"></label>
+      <button id="btnDeposit" class="ok">입금</button>
+    </div>
+    <div class="row">
+      <label>통장 번호 직접 추가 (24자리)<input id="manualAcct" maxlength="24" placeholder="이미 있는 핀테크이용번호"></label>
+      <button id="btnAddAcct" class="ghost">목록에 추가</button>
+      <button id="btnCopy" class="ghost">번호 복사</button>
+    </div>
+    <div class="hint">통장 번호는 우리 서버 웹의 “결제 통장 연결”에 붙여넣어요. 잔액은 만들기·입금 응답 기준으로 표시돼요.</div>
+  </section>
+
+  <section class="card">
+    <h2>② 결제 만들기 (M2)</h2>
+    <div class="row">
+      <label>금액 (1 ~ 10,000,000)<input id="payAmount" type="number" value="9000" min="1"></label>
+      <label>업종
+        <select id="payMcc">
+          <option value="5812">5812 식비(FOOD)</option>
+          <option value="5814">5814 카페(CAFE)</option>
+          <option value="5311">5311 쇼핑(SHOPPING)</option>
+          <option value="5411">5411 생활(LIVING)</option>
+          <option value="4444">4444 교통(TRANSPORT)</option>
+          <option value="3333">3333 통신(TELECOM)</option>
+          <option value="1111">1111 공과금(UTILITY)</option>
+          <option value="2222">2222 월세(RENT)</option>
+          <option value="9999">9999 기타(ETC)</option>
+        </select>
+      </label>
+    </div>
+    <div class="row">
+      <label>가맹점명 (100자 이하)<input id="payMerchant" value="김밥천국" list="merchants"></label>
+      <datalist id="merchants">
+        <option value="STUB_REJECT"><option value="STUB_ERROR"><option value="STUB_TIMEOUT">
+        <option value="STUB_CANCEL_ENDED"><option value="STUB_CANCEL_ERROR">
+      </datalist>
+      <label>결제 시각 (미래는 우리 서버가 400)<input id="payPaidAt" type="datetime-local" step="1"></label>
+    </div>
+    <div class="row">
+      <button id="btnPay">결제 만들기 (PENDING)</button>
+      <button id="btnPayApprove" class="ok">만들고 바로 승인</button>
+    </div>
+    <div class="hint">가맹점명 STUB_*는 mock-pay를 stub 프로필로 띄웠을 때만 의미가 있어요.</div>
+  </section>
+
+  <section class="card wide">
+    <h2>③ 결제 내역 · 승인 / 거절 / 취소 (M6 · M3 · M4 · M5)</h2>
+    <div class="row">
+      <label>from<input id="from" type="date"></label>
+      <label>to<input id="to" type="date"></label>
+      <label>size (최대 50)<input id="size" type="number" value="20" min="1" max="50"></label>
+      <button id="btnHistory" class="ghost">조회</button>
+      <button id="btnPrev" class="ghost">이전</button>
+      <button id="btnNext" class="ghost">다음</button>
+      <span id="pageInfo" class="hint"></span>
+    </div>
+    <div style="overflow-x:auto">
+      <table>
+        <thead><tr><th>거래 ID</th><th>가맹점</th><th>업종</th><th class="num">금액</th><th>결제 시각</th><th>상태</th><th>사유</th><th>동작</th></tr></thead>
+        <tbody id="rows"><tr><td colspan="8" class="hint">통장을 고르고 조회를 눌러 주세요.</td></tr></tbody>
+      </table>
+    </div>
+    <div class="row">
+      <label>거래 ID로 직접 처리<input id="manualTx" placeholder="tx_yyyyMMdd_XXXXXXXX"></label>
+      <button class="ok" data-manual="approve">승인</button>
+      <button class="bad" data-manual="reject">거절</button>
+      <button class="ghost" data-manual="cancel">취소</button>
+    </div>
+  </section>
+
+  <section class="card wide">
+    <div class="row" style="justify-content:space-between;align-items:center">
+      <h2>요청 · 응답 기록</h2>
+      <button id="btnClear" class="ghost">지우기</button>
+    </div>
+    <div id="log"></div>
+  </section>
+</main>
+
+<script>
+const BASE = '/mock-pay';
+const $ = (id) => document.getElementById(id);
+const store = {
+  get() { try { return JSON.parse(localStorage.getItem('mockpay.accounts') || '[]'); } catch { return []; } },
+  set(v) { try { localStorage.setItem('mockpay.accounts', JSON.stringify(v)); } catch {} },
+};
+let accounts = store.get();   // [{num, owner, balance}]
+let page = 0, totalPages = 0;
+
+function pad(n) { return String(n).padStart(2, '0'); }
+function localIso(d) { return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; }
+function ymd(d) { return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`; }
+const won = (n) => Number(n).toLocaleString('ko-KR') + '원';
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function log(method, path, status, body) {
+  const el = document.createElement('div');
+  el.className = 'entry';
+  const cls = 's' + String(status)[0];
+  el.innerHTML = `<div class="head"><span class="${cls}">${esc(status)}</span><span>${esc(method)} ${esc(path)}</span><span class="hint">${new Date().toLocaleTimeString('ko-KR')}</span></div><pre>${esc(typeof body === 'string' ? body : JSON.stringify(body, null, 2))}</pre>`;
+  $('log').prepend(el);
+}
+
+async function call(method, path, body) {
+  const opt = { method, headers: {} };
+  if (body !== undefined) { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
+  let res, data = null;
+  try {
+    res = await fetch(BASE + path, opt);
+    const text = await res.text();
+    try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+  } catch (e) {
+    log(method, path, 'ERR', String(e));
+    throw e;
+  }
+  log(method, path, res.status, data);
+  return { ok: res.ok, status: res.status, data };
+}
+
+function current() { return $('acct').value; }
+
+function renderAccounts() {
+  const sel = $('acct');
+  const keep = sel.value;
+  sel.innerHTML = accounts.map(a => `<option value="${esc(a.num)}">${esc(a.owner || '')} · ${esc(a.num)}</option>`).join('');
+  if (accounts.some(a => a.num === keep)) sel.value = keep;
+  const a = accounts.find(x => x.num === sel.value);
+  $('acctInfo').textContent = a ? `예금주 ${a.owner || '-'} · 잔액 ${a.balance != null ? won(a.balance) : '(입금/만들기 후 표시)'}` : '통장이 없으면 아래에서 만들어 주세요.';
+}
+function upsert(num, patch) {
+  const i = accounts.findIndex(a => a.num === num);
+  if (i >= 0) accounts[i] = { ...accounts[i], ...patch }; else accounts.push({ num, ...patch });
+  store.set(accounts);
+}
+
+$('acct').addEventListener('change', () => { renderAccounts(); loadHistory(0); });
+
+$('btnCreateAcct').onclick = async () => {
+  const body = { ownerName: $('ownerName').value };
+  if ($('bankname').value.trim()) body.bankname = $('bankname').value.trim();
+  const r = await call('POST', '/accounts', body);
+  if (r.ok) { upsert(r.data.fintechUseNum, { owner: r.data.ownerName, balance: r.data.balance }); renderAccounts(); $('acct').value = r.data.fintechUseNum; renderAccounts(); loadHistory(0); }
+};
+$('btnDeposit').onclick = async () => {
+  if (!current()) return alert('통장을 먼저 선택하세요.');
+  const r = await call('POST', `/accounts/${current()}/deposits`, { amount: Number($('depAmount').value) });
+  if (r.ok) { upsert(current(), { balance: r.data.balance }); renderAccounts(); }
+};
+$('btnAddAcct').onclick = () => {
+  const n = $('manualAcct').value.trim();
+  if (!/^\d{24}$/.test(n)) return alert('숫자 24자리를 입력하세요.');
+  upsert(n, { owner: '(직접 추가)' }); renderAccounts(); $('acct').value = n; renderAccounts(); loadHistory(0);
+};
+$('btnCopy').onclick = async () => {
+  if (!current()) return;
+  try { await navigator.clipboard.writeText(current()); $('btnCopy').textContent = '복사됨'; setTimeout(() => $('btnCopy').textContent = '번호 복사', 1200); }
+  catch { prompt('복사해서 사용하세요', current()); }
+};
+
+async function createPayment() {
+  if (!current()) { alert('통장을 먼저 선택하세요.'); return null; }
+  const v = $('payPaidAt').value;               // yyyy-MM-ddTHH:mm[:ss] (브라우저 시간대)
+  const paidAt = (v.length === 16 ? v + ':00' : v) + '+09:00';   // 한국 시각으로 전송
+  const r = await call('POST', `/accounts/${current()}/payments`, {
+    amount: Number($('payAmount').value),
+    merchantName: $('payMerchant').value,
+    merchantCategoryCode: $('payMcc').value,
+    paidAt,
+  });
+  if (r.ok) { $('manualTx').value = r.data.transactionId; await loadHistory(0); return r.data; }
+  return null;
+}
+$('btnPay').onclick = createPayment;
+$('btnPayApprove').onclick = async () => { const p = await createPayment(); if (p) await act('approve', p.transactionId); };
+
+async function act(kind, tx) {
+  if (!/^tx_\d{8}_[A-Z0-9]{8}$/.test(tx)) return alert('거래 ID 형식이 올바르지 않아요.');
+  const r = await call('POST', `/payments/${tx}/${kind}`);
+  await loadHistory(page);
+  return r;
+}
+document.querySelectorAll('[data-manual]').forEach(b => b.onclick = () => act(b.dataset.manual, $('manualTx').value.trim()));
+
+async function loadHistory(p = 0) {
+  if (!current()) { $('rows').innerHTML = '<tr><td colspan="8" class="hint">통장을 먼저 만들어 주세요.</td></tr>'; return; }
+  page = p;
+  const q = new URLSearchParams({ from: $('from').value, to: $('to').value, page: String(p), size: $('size').value });
+  const r = await call('GET', `/accounts/${current()}/payments?${q}`);
+  if (!r.ok) { $('rows').innerHTML = `<tr><td colspan="8" class="hint">${esc(r.data?.message || '조회 실패')}</td></tr>`; return; }
+  const d = r.data; totalPages = d.totalPages;
+  $('pageInfo').textContent = `${d.page + 1} / ${Math.max(d.totalPages, 1)} 페이지 · 총 ${d.totalElements}건`;
+  $('btnPrev').disabled = d.page <= 0; $('btnNext').disabled = d.page + 1 >= d.totalPages;
+  $('rows').innerHTML = d.content.length ? d.content.map(x => {
+    const reason = x.rejectReason || x.failureReason || '';
+    let btns = '';
+    if (x.status === 'PENDING') btns = `<button class="ok" data-a="approve" data-t="${x.transactionId}">승인</button><button class="bad" data-a="reject" data-t="${x.transactionId}">거절</button>`;
+    else if (x.status === 'APPROVED') btns = `<button class="ghost" data-a="cancel" data-t="${x.transactionId}">취소</button>`;
+    return `<tr><td class="mono">${esc(x.transactionId)}</td><td>${esc(x.merchantName)}</td><td>${esc(x.merchantCategoryCode)}</td><td class="num">${won(x.amount)}</td><td>${esc(x.paidAt.replace('T', ' ').replace(/\+09:00$/, ''))}</td><td><span class="badge ${x.status}">${x.status}</span></td><td>${esc(reason)}</td><td><div class="actions">${btns}</div></td></tr>`;
+  }).join('') : '<tr><td colspan="8" class="hint">해당 기간에 결제가 없어요.</td></tr>';
+}
+$('rows').addEventListener('click', (e) => { const b = e.target.closest('button[data-a]'); if (b) act(b.dataset.a, b.dataset.t); });
+$('btnHistory').onclick = () => loadHistory(0);
+$('btnPrev').onclick = () => loadHistory(page - 1);
+$('btnNext').onclick = () => loadHistory(page + 1);
+$('btnClear').onclick = () => { $('log').innerHTML = ''; };
+
+// 초기값: 결제 시각은 지금(과거 쪽), 기간은 최근 7일
+const now = new Date(); now.setMinutes(now.getMinutes() - 5);
+$('payPaidAt').value = localIso(now);
+$('to').value = ymd(new Date());
+$('from').value = ymd(new Date(Date.now() - 7 * 86400000));
+renderAccounts();
+if (accounts.length) loadHistory(0);
+</script>
+</body>
+</html>

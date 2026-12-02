@@ -1,0 +1,250 @@
+### =====================================================================
+### Mock Pay(8081) <-> 우리 서버(8080) 연동 테스트 (웹 제외)
+### 실행 순서대로 위에서 아래로. 변수는 client.global로 이어집니다.
+### 선행: Mock Pay 재시작(ApprovedPaymentPayload 수정 반영), 우리 서버 DB에 테스트 유저 존재
+### =====================================================================
+
+@mock = http://localhost:8081/mock-pay
+@merchant = http://localhost:8080
+@apiKey = dummy-payment-key
+# 통장 연결/방 참여 이력이 없는 유저여야 함 (우리 서버 DB에 users 행이 있어야 dev 로그인 가능)
+@testUserId = 6
+
+
+### ---------------------------------------------------------------------
+### [A] 우리 서버 준비: 로그인 -> 방 만들기 (오늘이 기간에 포함)
+### ---------------------------------------------------------------------
+
+### A1 dev 로그인 (local 프로필 전용)
+POST {{merchant}}/api/dev/login
+Content-Type: application/json
+
+{"userId": {{testUserId}}}
+
+> {% client.global.set("accessToken", response.body.accessToken); %}
+
+### A2 방 만들기 선택지 (방 만들기는 B6, 통장 연결 후에 한다)
+GET {{merchant}}/api/rooms/options
+
+
+### ---------------------------------------------------------------------
+### [B] Mock Pay: M1 통장 + M7 입금 -> 우리 서버 L1 통장 연결
+### ---------------------------------------------------------------------
+
+### B1 M1 통장 만들기 (201)
+POST {{mock}}/accounts
+Content-Type: application/json
+
+{"ownerName": "integration"}
+
+> {% client.global.set("fun", response.body.fintechUseNum); %}
+
+### B2 M7 입금 (201)
+POST {{mock}}/accounts/{{fun}}/deposits
+Content-Type: application/json
+
+{"amount": 100000}
+
+### B3 L1 통장 연결 전 X1 -> 승인은 되지만 우리 서버는 IGNORED_NOT_LINKED (Mock 쪽 APPROVED)
+POST {{mock}}/accounts/{{fun}}/payments
+Content-Type: application/json
+
+{"amount": 1000, "merchantName": "before-link", "merchantCategoryCode": "5812",
+ "paidAt": "2026-12-02T09:00:00+09:00"}
+
+> {% client.global.set("txUnlinked", response.body.transactionId); %}
+
+###
+POST {{mock}}/payments/{{txUnlinked}}/approve
+
+### B4 L1 통장 연결 (201)
+POST {{merchant}}/api/payment-links
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{"fintechUseNum": "{{fun}}"}
+
+### B5 L2 조회 (200)
+GET {{merchant}}/api/payment-links/me
+Authorization: Bearer {{accessToken}}
+
+### B6 방 만들기 (201, 통장 연결 후에만 가능). 시작일은 내일부터 허용되므로 RECRUITING 상태로 생성됨
+# ※ [수동 SQL] 오늘이 기간에 포함된 진행 중 방이 필요하므로 아래를 우리 서버 DB(kdt_project2)에서 실행한 뒤 [C]로 진행
+# UPDATE room SET status='IN_PROGRESS', start_date='2026-11-30', end_date='2026-12-06' WHERE id = {{roomId}};
+POST {{merchant}}/api/rooms
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "title": "integration-test",
+  "periodType": "WEEK1",
+  "budgetLimit": 100000,
+  "startDate": "2026-12-03",
+  "visibility": "PRIVATE",
+  "maxMembers": 20,
+  "excludedCategoryIds": []
+}
+
+> {% client.global.set("roomId", response.body.roomId); %}
+
+
+### ---------------------------------------------------------------------
+### [C] 정상 흐름: M2 -> M3(X1 RECORDED) -> E2 지출 확인 -> M5(X2 CANCELED)
+### ---------------------------------------------------------------------
+
+### C1 M2 결제 만들기 (PENDING)
+POST {{mock}}/accounts/{{fun}}/payments
+Content-Type: application/json
+
+{"amount": 9000, "merchantName": "kimbap", "merchantCategoryCode": "5812",
+ "paidAt": "2026-12-02T09:00:00+09:00"}
+
+> {% client.global.set("txOk", response.body.transactionId); %}
+
+### C2 M3 승인 -> status APPROVED (X1 2xx)
+POST {{mock}}/payments/{{txOk}}/approve
+
+### C3 우리 서버 E2 지출 목록에 txOk가 기록됐는지
+GET {{merchant}}/api/expenses?start=2026-11-30&end=2026-12-06
+Authorization: Bearer {{accessToken}}
+
+### C4 M3 재승인 -> 409 INVALID_PAYMENT_STATUS (X1 재전송 없음)
+POST {{mock}}/payments/{{txOk}}/approve
+
+### C5 X1 직접 재전송 -> 200 DUPLICATE (첫 응답 내용 + result만 DUPLICATE)
+POST {{merchant}}/api/external/payments
+X-API-KEY: {{apiKey}}
+Content-Type: application/json
+
+{"transactionId": "{{txOk}}", "fintechUseNum": "{{fun}}", "amount": 9000,
+ "merchantName": "kimbap", "merchantCategoryCode": "5812",
+ "paidAt": "2026-12-02T09:00:00+09:00"}
+
+### C6 M5 승인 취소 -> status CANCELED, 잔액 환불 (X2 CANCELED)
+POST {{mock}}/payments/{{txOk}}/cancel
+
+### C7 M5 재취소 -> 409 INVALID_PAYMENT_STATUS
+POST {{mock}}/payments/{{txOk}}/cancel
+
+### C8 취소 후 우리 서버 지출 목록에서 canceled 처리 확인
+GET {{merchant}}/api/expenses?start=2026-11-30&end=2026-12-06
+Authorization: Bearer {{accessToken}}
+
+### C9 M6 결제 내역 (APPROVED/CANCELED 포함)
+GET {{mock}}/accounts/{{fun}}/payments?from=2026-12-01&to=2026-12-02&page=0&size=20
+
+
+### ---------------------------------------------------------------------
+### [D] Mock Pay 쪽 분기: 거절, 잔액 부족
+### ---------------------------------------------------------------------
+
+### D1 M4 직접 거절 -> REJECTED(MANUAL), X1 전송 없음
+POST {{mock}}/accounts/{{fun}}/payments
+Content-Type: application/json
+
+{"amount": 1000, "merchantName": "manual-reject", "merchantCategoryCode": "5812",
+ "paidAt": "2026-12-02T09:00:00+09:00"}
+
+> {% client.global.set("txRej", response.body.transactionId); %}
+
+###
+POST {{mock}}/payments/{{txRej}}/reject
+
+### D2 잔액 부족 -> REJECTED(INSUFFICIENT_BALANCE), X1 전송 없음
+POST {{mock}}/accounts/{{fun}}/payments
+Content-Type: application/json
+
+{"amount": 9999999, "merchantName": "too-much", "merchantCategoryCode": "5812",
+ "paidAt": "2026-12-02T09:00:00+09:00"}
+
+> {% client.global.set("txPoor", response.body.transactionId); %}
+
+###
+POST {{mock}}/payments/{{txPoor}}/approve
+
+
+### ---------------------------------------------------------------------
+### [E] 우리 서버가 X1을 거절하는 경우 -> Mock Pay는 FAILED(MERCHANT_REJECTED)
+### ---------------------------------------------------------------------
+
+### E1 미래 결제 시각 -> 우리 서버 400 -> FAILED, 잔액 그대로
+POST {{mock}}/accounts/{{fun}}/payments
+Content-Type: application/json
+
+{"amount": 1000, "merchantName": "future", "merchantCategoryCode": "5812",
+ "paidAt": "2030-01-01T09:00:00+09:00"}
+
+> {% client.global.set("txFuture", response.body.transactionId); %}
+
+###
+POST {{mock}}/payments/{{txFuture}}/approve
+
+### E2 방 기간 밖 과거 결제 -> 200 IGNORED_NO_ACTIVE_CHALLENGE (Mock 쪽은 APPROVED)
+POST {{mock}}/accounts/{{fun}}/payments
+Content-Type: application/json
+
+{"amount": 1000, "merchantName": "out-of-range", "merchantCategoryCode": "5812",
+ "paidAt": "2026-01-01T09:00:00+09:00"}
+
+> {% client.global.set("txOld", response.body.transactionId); %}
+
+###
+POST {{mock}}/payments/{{txOld}}/approve
+
+### E3 기록 없는 거래의 취소 (E2 건 취소) -> 우리 서버 NOT_RECORDED(200) -> Mock CANCELED
+POST {{mock}}/payments/{{txOld}}/cancel
+
+
+### ---------------------------------------------------------------------
+### [F] 우리 서버 외부 API 직접 호출 (인증/검증/X2)
+### ---------------------------------------------------------------------
+
+### F1 API 키 없음 -> 401 INVALID_API_KEY
+POST {{merchant}}/api/external/payments
+Content-Type: application/json
+
+{}
+
+### F2 API 키 틀림 -> 401
+POST {{merchant}}/api/external/payments
+X-API-KEY: wrong-key
+Content-Type: application/json
+
+{}
+
+### F3 본문 검증 실패 (24자리 아님) -> 400 VALIDATION_ERROR
+POST {{merchant}}/api/external/payments
+X-API-KEY: {{apiKey}}
+Content-Type: application/json
+
+{"transactionId": "tx_20261202_BAD00001", "fintechUseNum": "123", "amount": 1000,
+ "merchantName": "x", "merchantCategoryCode": "5812", "paidAt": "2026-12-02T09:00:00+09:00"}
+
+### F4 오프셋 없는 paidAt -> 400 (수정 전 Mock Pay가 이렇게 보내서 전부 FAILED였음)
+POST {{merchant}}/api/external/payments
+X-API-KEY: {{apiKey}}
+Content-Type: application/json
+
+{"transactionId": "tx_20261202_NOOFFSET1", "fintechUseNum": "{{fun}}", "amount": 1000,
+ "merchantName": "x", "merchantCategoryCode": "5812", "paidAt": "2026-12-02T09:00:00"}
+
+### F5 모르는 거래 X2 (망취소와 같은 형태) -> 200 NOT_RECORDED
+POST {{merchant}}/api/external/payments/tx_20261202_UNKNOWN1/cancel
+X-API-KEY: {{apiKey}}
+
+
+### ---------------------------------------------------------------------
+### [G] 오류 응답 (Mock Pay 자체)
+### ---------------------------------------------------------------------
+
+### G1 없는 거래 승인 -> 404 PAYMENT_NOT_FOUND
+POST {{mock}}/payments/tx_20261202_ZZZZZZZZ/approve
+
+### G2 M6 from > to -> 400
+GET {{mock}}/accounts/{{fun}}/payments?from=2026-12-05&to=2026-12-01
+
+### G3 입금 금액 범위 밖 -> 400
+POST {{mock}}/accounts/{{fun}}/deposits
+Content-Type: application/json
+
+{"amount": 0}
