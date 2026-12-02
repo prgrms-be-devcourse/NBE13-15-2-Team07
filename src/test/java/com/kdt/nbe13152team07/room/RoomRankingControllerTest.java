@@ -225,7 +225,7 @@ class RoomRankingControllerTest {
         void roomNotFound() throws Exception {
             loginAs(LOGIN_USER_ID);
             given(resultService.getRanking(999L, LOGIN_USER_ID, 0, 20))
-                    .willThrow(new BusinessException(ErrorCode.ROOM_NOT_FOUND));   // TODO: ErrorCode 이름 맞추기
+                    .willThrow(new BusinessException(ErrorCode.ROOM_NOT_FOUND));
 
             mockMvc.perform(get("/api/rooms/{roomId}/ranking", 999L))
                     .andExpect(status().isNotFound());
