@@ -49,7 +49,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
                 classes = ApiKeyAuthFilter.class
         )
 )
-@AutoConfigureMockMvc(addFilters = false)   // 보안 필터는 끄고, 로그인 사용자는 아래 loginAs()로 직접 넣는다
+@AutoConfigureMockMvc(addFilters = false)
 // 보안 자동 설정이 카카오 OAuth2 설정을 검사하므로 테스트용 가짜 값을 넣는다 (.env 없어도 동작)
 @TestPropertySource(properties = {
         "spring.security.oauth2.client.registration.kakao.client-id=test-client-id",
@@ -75,7 +75,6 @@ class CategoryCRUDTest {
         SecurityContextHolder.setContext(context);
     }
 
-    /** 다음 테스트에 로그인 상태가 남지 않게 비운다. @Nested 안의 테스트에도 적용된다. */
     @AfterEach
     void clearLogin() {
         SecurityContextHolder.clearContext();
