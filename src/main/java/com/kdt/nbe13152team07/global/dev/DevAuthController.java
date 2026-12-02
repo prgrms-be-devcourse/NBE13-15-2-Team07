@@ -2,14 +2,18 @@ package com.kdt.nbe13152team07.global.dev;
 
 import com.kdt.nbe13152team07.global.error.BusinessException;
 import com.kdt.nbe13152team07.global.error.ErrorCode;
-import com.kdt.nbe13152team07.global.security.JwtProvider;
+import com.kdt.nbe13152team07.global.security.RefreshTokenCookie;
 import com.kdt.nbe13152team07.user.dto.DevLoginRequest;
+import com.kdt.nbe13152team07.user.dto.IssuedTokens;
 import com.kdt.nbe13152team07.user.dto.TokenResponse;
 import com.kdt.nbe13152team07.user.entity.User;
 import com.kdt.nbe13152team07.user.repository.UserRepository;
+import com.kdt.nbe13152team07.user.service.AuthService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Profile;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -22,18 +26,21 @@ import org.springframework.web.bind.annotation.RestController;
 public class DevAuthController {
 
     private final UserRepository userRepository;
-    private final JwtProvider jwtProvider;
+    private final AuthService authService;
+    private final RefreshTokenCookie refreshTokenCookie;
 
     @PostMapping("/login")
-    public TokenResponse login(@Valid @RequestBody DevLoginRequest request) {
+    public ResponseEntity<TokenResponse> login(@Valid @RequestBody DevLoginRequest request) {
 
         User user = userRepository.findById(request.userId())
                 .filter(found -> !found.isWithdrawn())
                 .orElseThrow(() -> new BusinessException(ErrorCode.USER_NOT_FOUND));
 
-        String accessToken = jwtProvider.createAccessToken(user.getId(), user.getRole());
+        IssuedTokens tokens = authService.issueTokens(user.getId(), user.getRole());
 
-        return new TokenResponse(accessToken, jwtProvider.getAccessTokenValidity().toSeconds());
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE, refreshTokenCookie.create(tokens.refreshToken()).toString())
+                .body(TokenResponse.from(tokens));
 
     }
 

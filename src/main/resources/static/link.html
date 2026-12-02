@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>결제 통장 연결 · 절약 챌린지</title>
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <header id="app-header"></header>
+  <main class="container page">
+    <div class="two-col">
+      <section class="card main-col" style="padding:36px">
+        <div style="display:flex;flex-direction:column;gap:10px">
+          <h1 style="font-size:28px">챌린지에 쓸 통장을 연결해 주세요</h1>
+          <p class="muted">지출은 직접 입력하지 않아요. 이 통장에서 승인된 결제만 자동으로 기록돼요. 방을 만들거나 참여하려면 통장이 연결되어 있어야 해요.</p>
+        </div>
+
+        <div id="linked" class="notice hidden"></div>
+
+        <form id="link-form" novalidate style="display:flex;flex-direction:column;gap:20px">
+          <div class="field">
+            <label for="fin">핀테크이용번호 (숫자 24자리)</label>
+            <input id="fin" name="fintechUseNum" class="input input-mono" inputmode="numeric" maxlength="24" autocomplete="off" required>
+            <span class="field-error" data-error-for="fintechUseNum"></span>
+            <span class="hint">모의 결제 서버에서 만든 통장 번호를 붙여 넣으세요.</span>
+          </div>
+          <button class="btn btn-primary" type="submit">연결하기</button>
+        </form>
+      </section>
+
+      <aside class="side-col">
+        <div class="card">
+          <strong>연결 순서</strong>
+          <ol style="margin:0;padding-left:20px;display:flex;flex-direction:column;gap:8px;font-size:14px">
+            <li>모의 결제 서버에서 통장 만들기</li>
+            <li>발급된 핀테크이용번호 복사</li>
+            <li>이 화면에 붙여 넣고 연결하기</li>
+          </ol>
+        </div>
+        <div class="card">
+          <strong>알아 두세요</strong>
+          <ul style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:8px;font-size:14px">
+            <li>한 사람당 통장 1개만 연결할 수 있어요.</li>
+            <li>다른 사람이 연결한 통장은 쓸 수 없어요.</li>
+            <li>진행 중에 연결을 해제하면 그 방 순위에서 빠져요.</li>
+          </ul>
+        </div>
+      </aside>
+    </div>
+  </main>
+
+  <script type="module">
+    import { api, requireLogin, safeNext } from '/js/api.js';
+    import { mountHeader, toast, toastError, param, esc, clearFieldErrors, showFieldErrors } from '/js/ui.js';
+
+    if (await requireLogin()) {
+      mountHeader(null);
+      const next = safeNext(param('next')) || '/rooms.html';
+      const form = document.getElementById('link-form');
+
+      // L2: 이미 연결돼 있으면 안내만 보여 준다
+      try {
+        const link = await api('/api/payment-links/me');
+        const box = document.getElementById('linked');
+        box.innerHTML = `이미 연결된 통장이 있어요 (<span class="input-mono">${esc(link.fintechUseNum)}</span>). 바꾸려면 마이페이지에서 연결을 해제해 주세요. <a href="${esc(next)}">계속하기</a>`;
+        box.classList.remove('hidden');
+        form.classList.add('hidden');
+      } catch (e) { /* 404면 연결 안 됨 → 폼 그대로 */ }
+
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        clearFieldErrors(form);
+        const fintechUseNum = document.getElementById('fin').value.replace(/\s/g, '');
+        if (!/^\d{24}$/.test(fintechUseNum)) {
+          showFieldErrors(form, { fintechUseNum: '숫자 24자리를 입력해 주세요.' });
+          return;
+        }
+        try {
+          await api('/api/payment-links', { method: 'POST', body: { fintechUseNum } });
+          toast('통장을 연결했어요.');
+          location.href = next;
+        } catch (err) {
+          if (Object.keys(err.fieldErrors).length) showFieldErrors(form, err.fieldErrors);
+          else showFieldErrors(form, { fintechUseNum: err.message }); // ALREADY_LINKED, FINTECH_NUM_IN_USE
+        }
+      });
+    }
+  </script>
+</body>
+</html>

@@ -11,21 +11,22 @@ import com.kdt.nbe13152team07.global.error.ErrorCode;
 import com.kdt.nbe13152team07.payment.service.PaymentLinkService;
 import com.kdt.nbe13152team07.user.entity.User;
 import com.kdt.nbe13152team07.user.repository.UserRepository;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Slice;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Set;
+import java.util.*;
 
 @Service
 public class RoomService {
+
+    // 정산 단계에서 "참여자"로 치는 상태 (참여 취소는 행이 지워지고, ROOM_CANCELED는 취소된 방)
+    private static final List<ParticipationStatus> SETTLED_MEMBER_STATUSES =
+            List.of(ParticipationStatus.ACTIVE, ParticipationStatus.COMPLETED, ParticipationStatus.GIVEN_UP);
 
     private final RoomRepository roomRepository;
     private final StartDatePolicy startDatePolicy;
@@ -36,6 +37,7 @@ public class RoomService {
     private final PaymentLinkService paymentLinkService;
     private final UserRepository userRepository;
     private final Clock clock;
+    private final RoomOptionsCache roomOptionsCache;
 
 
     public RoomService(RoomRepository roomRepository,
@@ -45,7 +47,8 @@ public class RoomService {
                        CategoriesRepository categoriesRepository,
                        PaymentLinkService paymentLinkService,
                        UserRepository userRepository,
-                       Clock clock
+                       Clock clock,
+                       RoomOptionsCache roomOptionsCache
     ) {
         this.roomRepository = roomRepository;
         this.startDatePolicy = startDatePolicy;
@@ -55,6 +58,7 @@ public class RoomService {
         this.paymentLinkService = paymentLinkService;
         this.userRepository = userRepository;
         this.clock = clock;
+        this.roomOptionsCache = roomOptionsCache;
 
     }
 
@@ -112,7 +116,6 @@ public class RoomService {
         if (!user.canJoin(LocalDate.now(clock))) {
             throw new BusinessException(ErrorCode.REJOIN_NOT_ALLOWED_YET);
         }
-        // TODO (Redis 후): 사용자 락 lock:user:{userId}
 
         // ===== 저장 =====
 
@@ -160,8 +163,10 @@ public class RoomService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.ROOM_NOT_FOUND));
 
 
+        // 정산 후에는 참여가 COMPLETED/GIVEN_UP 으로 바뀌므로 상태와 상관없이 "참여 기록이 있는가"로 판단
+        // (참여 취소한 사람은 행이 지워져 멤버가 아님)
         boolean isMember = userId != null
-                && participationRepository.existsByRoomIdAndUserIdAndStatus(roomId, userId, ParticipationStatus.ACTIVE);
+                && Boolean.TRUE.equals(participationRepository.existsByRoomIdAndUserId(roomId, userId));
 
 
         if (room.getVisibility() == Visibility.PRIVATE && !isMember) {
@@ -169,7 +174,13 @@ public class RoomService {
         }
 
 
-        long memberCount = participationRepository.countByRoomIdAndStatus(roomId, ParticipationStatus.ACTIVE);
+        long memberCount = countMembers(room);
+
+        // 만든 사람 = 가장 먼저 참여한 사람
+        RoomDetailResponse.Creator creator = participationRepository.findFirstByRoomIdOrderByIdAsc(roomId)
+                .map(p -> new RoomDetailResponse.Creator(p.getUser().getId(), p.getUser().getNickname()))
+                .orElse(null);
+        boolean isCreator = userId != null && creator != null && userId.equals(creator.userId());
 
 
         List<RoomDetailResponse.ExcludedCategory> excludedCategories = new ArrayList<>();
@@ -187,12 +198,20 @@ public class RoomService {
                 room.getId(), room.getTitle(), room.getPeriodType(), room.getBudgetLimit(),
                 room.getStartDate(), room.getEndDate(), room.getVisibility(), room.getStatus(),
                 memberCount, room.getMaxMembers(), excludedCategories,
-                null,            // creator
+                creator,
                 isMember,
-                null,            // isCreator
+                isCreator,
                 inviteCode
         );
     }
+    // 방 인원: 모집·진행 중에는 지금 참여 중인 사람, 정산 단계에는 끝까지 한 사람 + 포기한 사람
+    private long countMembers(Room room) {
+        if (room.getStatus() == RoomStatus.SETTLING || room.getStatus() == RoomStatus.SETTLED) {
+            return participationRepository.countByRoomIdAndStatusIn(room.getId(), SETTLED_MEMBER_STATUSES);
+        }
+        return participationRepository.countByRoomIdAndStatus(room.getId(), ParticipationStatus.ACTIVE);
+    }
+
     @Transactional
     public ParticipationResponse join(Long userId, RoomJoinRequest request) {
 
@@ -240,7 +259,7 @@ public class RoomService {
         if (memberCount >= room.getMaxMembers()) {
             throw new BusinessException(ErrorCode.ROOM_FULL);
         }
-        // TODO (Redis 후): 방 락 lock:room:{roomId} + 사용자 락 lock:user:{userId}
+
 
         // ===== 저장 =====
         Participation participation = new Participation(user, room, LocalDateTime.now(clock));
@@ -262,23 +281,29 @@ public class RoomService {
     public List<MemberResponse> getMembers(Long roomId, Long userId) {
 
         // 404: 방이 있는지
-        if (!roomRepository.existsById(roomId)) {
-            throw new BusinessException(ErrorCode.ROOM_NOT_FOUND);
-        }
+        Room room = roomRepository.findById(roomId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.ROOM_NOT_FOUND));
 
-        // 403: 이 방 멤버인지
-        if (!participationRepository.existsByRoomIdAndUserIdAndStatus(roomId, userId, ParticipationStatus.ACTIVE)) {
+        // 403: 이 방 멤버인지 (정산 후 COMPLETED·GIVEN_UP 참여자도 포함, 참여 취소한 사람은 행이 지워져 제외)
+        if (!Boolean.TRUE.equals(participationRepository.existsByRoomIdAndUserId(roomId, userId))) {
             throw new BusinessException(ErrorCode.NOT_ROOM_MEMBER);
         }
 
-        // 참여자 목록 → 응답으로 바꾸기
+        // 참여자 목록: 모집·진행 중에는 지금 참여 중인 사람, 정산 단계에는 끝까지 한 사람 + 포기한 사람
+        List<ParticipationStatus> statuses =
+                (room.getStatus() == RoomStatus.SETTLING || room.getStatus() == RoomStatus.SETTLED)
+                        ? SETTLED_MEMBER_STATUSES : List.of(ParticipationStatus.ACTIVE);
         List<Participation> participations =
-                participationRepository.findAllByRoomIdAndStatusOrderByJoinedAtAsc(roomId, ParticipationStatus.ACTIVE);
+                participationRepository.findAllByRoomIdAndStatusInOrderByJoinedAtAscIdAsc(roomId, statuses);
+
+        Long creatorUserId = participationRepository.findFirstByRoomIdOrderByIdAsc(roomId)
+                .map(p -> p.getUser().getId()).orElse(null);
 
         List<MemberResponse> members = new ArrayList<>();
         for (Participation participation : participations) {
             User user = participation.getUser();
-            members.add(new MemberResponse(user.getId(), user.getNickname(), null));   // isCreator 는 당분간 null
+            members.add(new MemberResponse(user.getId(), user.getNickname(),
+                    creatorUserId != null && creatorUserId.equals(user.getId())));
         }
         return members;
     }
@@ -287,20 +312,10 @@ public class RoomService {
     @Transactional(readOnly = true)
     public RoomOptionsResponse getOptions() {
 
-        // ① 기간 3개 (WEEK1, WEEK2, WEEK4)
-        List<RoomOptionsResponse.Period> periods = new ArrayList<>();
-        for (PeriodType type : PeriodType.values()) {
-            periods.add(new RoomOptionsResponse.Period(type, type.getDays(), type.getBudgetLimits()));
-        }
-
-        // ② 제외할 수 있는 카테고리만
-        List<RoomOptionsResponse.ExcludableCategory> excludableCategories = new ArrayList<>();
-        for (Categories category : categoriesRepository.findAllByOrderByIdAsc()) {
-            if (category.getExcludable()) {
-                excludableCategories.add(new RoomOptionsResponse.ExcludableCategory(
-                        category.getId(), category.getCode(), category.getName()));
-            }
-        }
+        // ①② 기간 + 제외 가능 카테고리 (Redis 캐시)
+        RoomStaticOptions staticOptions = roomOptionsCache.load();
+        List<RoomOptionsResponse.Period> periods = staticOptions.periods();
+        List<RoomOptionsResponse.ExcludableCategory> excludableCategories = staticOptions.excludableCategories();
 
         // ③ 시작일 범위 (내일 ~ 14일 뒤)
         RoomOptionsResponse.StartDateRange startDateRange =
@@ -314,52 +329,133 @@ public class RoomService {
     public SliceResponse<RoomSummaryResponse> getRecruitingRooms(PeriodType periodType,
                                                                  Integer budgetLimit,
                                                                  Pageable pageable) {
+        // 1) 모집 중인 공개 방 목록 조회
         Slice<Room> rooms = roomRepository.findRecruitingRooms(
                 RoomStatus.RECRUITING, Visibility.PUBLIC, LocalDate.now(clock),
                 periodType, budgetLimit, pageable);
 
-        // 방 하나하나를 응답 한 줄로 바꾸기
-        Slice<RoomSummaryResponse> summaries = rooms.map(room -> toSummary(room));
+        // 2) 이번 페이지 방들의 id 모으기
+        List<Long> roomIds = new ArrayList<>();
+        for (Room room : rooms) {
+            roomIds.add(room.getId());
+        }
+
+        // 3) 참여자 수를 한 번에 조회 (방마다 COUNT → 1번)
+        //    [방 id, 개수] 목록 → Map<방 id, 개수>  (방이 없으면 빈 Map → 모두 0)
+        Map<Long, Long> memberCounts = new HashMap<>();
+        if (!roomIds.isEmpty()) {
+            List<Object[]> counts = participationRepository.countActiveByRoomIds(roomIds, ParticipationStatus.ACTIVE);
+            for (Object[] row : counts) {
+                memberCounts.put((Long) row[0], (Long) row[1]);
+            }
+        }
+
+        // 4) 모든 방의 제외 카테고리 id를 하나로 모으기 (겹치는 id는 한 번만)
+        Set<Long> categoryIds = new HashSet<>();
+        for (Room room : rooms) {
+            categoryIds.addAll(room.getExcludedCategoryIds());
+        }
+
+        // 5) 카테고리 이름을 한 번에 조회 → Map<카테고리 id, 이름>
+        Map<Long, String> categoryNames = new HashMap<>();
+        if (!categoryIds.isEmpty()) {
+            for (Categories category : categoriesRepository.findAllById(categoryIds)) {
+                categoryNames.put(category.getId(), category.getName());
+            }
+        }
+
+        // 6) 만든 사람 닉네임을 한 번에 조회 (방마다 조회하지 않음)
+        Map<Long, String> creatorNicknames = new HashMap<>();
+        if (!roomIds.isEmpty()) {
+            for (Participation p : participationRepository.findCreatorParticipations(roomIds)) {
+                creatorNicknames.put(p.getRoom().getId(), p.getUser().getNickname());
+            }
+        }
+
+        // 7) 방 하나하나를 응답 한 줄로 바꾸기
+        Slice<RoomSummaryResponse> summaries = rooms.map(room ->
+                toSummary(room, memberCounts, categoryNames, creatorNicknames.get(room.getId())));
 
         return SliceResponse.from(summaries);
     }
 
-    // 방 하나 → R3 목록의 한 줄
-    private RoomSummaryResponse toSummary(Room room) {
-        long memberCount = participationRepository.countByRoomIdAndStatus(room.getId(), ParticipationStatus.ACTIVE);
+    // 방 하나 → R3 목록의 한 줄 (참여자 수·카테고리 이름은 미리 모아 둔 Map에서 꺼냄)
+    private RoomSummaryResponse toSummary(Room room, Map<Long, Long> memberCounts, Map<Long, String> categoryNames,
+                                          String creatorNickname) {
+        long memberCount = memberCounts.getOrDefault(room.getId(), 0L);
 
+        // 제외 카테고리 이름: DB 조회 대신 미리 만든 Map에서 꺼내기
         List<String> excludedCategoryNames = new ArrayList<>();
-        for (Categories category : categoriesRepository.findAllById(room.getExcludedCategoryIds())) {
-            excludedCategoryNames.add(category.getName());
+        for (Long categoryId : room.getExcludedCategoryIds()) {
+            excludedCategoryNames.add(categoryNames.get(categoryId));
         }
 
         return new RoomSummaryResponse(
                 room.getId(), room.getTitle(), room.getPeriodType(), room.getBudgetLimit(),
                 room.getStartDate(), memberCount, room.getMaxMembers(),
                 excludedCategoryNames,
-                null
+                creatorNickname
         );
     }
-    // 시작일 스케줄러 본체: 시작일이 된 모집 중인 방을 진행 중으로 바꾸거나, 인원이 모자라면 닫는다
+
+    // 스케줄러 ①: 시작일이 된 모집 중인 방의 id만 모으기
+    @Transactional(readOnly = true)
+    public List<Long> findRoomIdsToStart(LocalDate today) {
+        List<Long> ids = new ArrayList<>();
+        for (Room room : roomRepository.findAllByStatusAndStartDateLessThanEqual(RoomStatus.RECRUITING, today)) {
+            ids.add(room.getId());
+        }
+        return ids;
+    }
+
+    // 스케줄러 ②: 방 하나 처리 (방마다 트랜잭션)
     @Transactional
-    public void startRooms(LocalDate today) {
-        List<Room> rooms = roomRepository.findAllByStatusAndStartDateLessThanEqual(RoomStatus.RECRUITING, today);
+    public void startRoom(Long roomId, LocalDate today) {
+        Room room = roomRepository.findById(roomId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.ROOM_NOT_FOUND));
 
-        for (Room room : rooms) {
-            long memberCount = participationRepository.countByRoomIdAndStatus(room.getId(), ParticipationStatus.ACTIVE);
+        // 이미 다른 실행이 처리했으면 건너뜀 (멱등)
+        if (room.getStatus() != RoomStatus.RECRUITING) {
+            return;
+        }
 
-            if (memberCount >= 2) {
-                room.start();     // 진행 중으로
-            } else {
-            room.delete();     // 인원 부족으로 닫기
-
-            // 남은 참여자를 ROOM_CANCELED로 → "이미 참여 중"에서 풀려나 다른 방에 들어갈 수 있게
+        long memberCount = participationRepository.countByRoomIdAndStatus(roomId, ParticipationStatus.ACTIVE);
+        if (memberCount >= 2) {
+            room.start();
+        } else {
+            room.delete();
             List<Participation> remaining =
-                    participationRepository.findAllByRoomIdAndStatusOrderByJoinedAtAsc(room.getId(), ParticipationStatus.ACTIVE);
+                    participationRepository.findAllByRoomIdAndStatusOrderByJoinedAtAsc(roomId, ParticipationStatus.ACTIVE);
             for (Participation participation : remaining) {
                 participation.setStatus(ParticipationStatus.ROOM_CANCELED);
             }
         }
+    }
+
+    // R7 시작 전 참여 취소
+    @Transactional
+    public void leave(Long roomId, Long userId) {
+        Room room = roomRepository.findById(roomId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.ROOM_NOT_FOUND));
+
+        Participation participation = participationRepository
+                .findByRoomIdAndUserIdAndStatus(roomId, userId, ParticipationStatus.ACTIVE)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_ROOM_MEMBER));
+
+        LocalDate today = LocalDate.now(clock);
+        if (room.getStatus() != RoomStatus.RECRUITING || !today.isBefore(room.getStartDate())) {
+            throw new BusinessException(ErrorCode.ROOM_NOT_RECRUITING);
+        }
+
+        // ① 참여 행 삭제 (UNIQUE(user_id, room_id) 때문에 상태 변경 대신 삭제 — 멘토링 답에 따라 바뀔 수 있음)
+        participationRepository.delete(participation);
+
+        // ② 다음 날부터 재참여 가능
+        participation.getUser().restrictRejoin(today);
+
+        // ③ 남은 사람이 0명이면 방 닫기
+        if (participationRepository.countByRoomIdAndStatus(roomId, ParticipationStatus.ACTIVE) == 0) {
+            room.delete();
         }
     }
 }

@@ -5,6 +5,7 @@ USE kdt_project2;
 
 DROP TABLE IF EXISTS user_badge;
 DROP TABLE IF EXISTS payment_link;
+DROP TABLE IF EXISTS room_result_stats;   -- room을 참조하므로 room보다 먼저 지워야 함
 DROP TABLE IF EXISTS challenge_result;
 DROP TABLE IF EXISTS expense;
 DROP TABLE IF EXISTS participation;
@@ -23,14 +24,16 @@ CREATE TABLE users
 (
     id                BIGINT       NOT NULL AUTO_INCREMENT,
     kakao_id          VARCHAR(30)  COLLATE utf8mb4_bin NULL,       -- 카카오 회원번호. 탈퇴 시 NULL로 지워 재가입 허용
-    nickname          VARCHAR(20)  NOT NULL,                       -- 입력 규칙 2~12자, 카카오 닉네임 여유분
+    nickname          VARCHAR(20)  NOT NULL,                       -- 입력 규칙 공백 제외 2~10자, 중복 불가, VARCHAR(20)은 카카오 닉네임 여유분
     profile_image_url VARCHAR(500) ,
     role              VARCHAR(20)  NOT NULL,                       -- USER / ADMIN
     created_at        DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     deleted_at        DATETIME     NULL,                           -- 탈퇴 시각 (soft delete, NULL이면 활성 회원)
     rejoinable_from   DATE         NULL,                           -- 참여 취소·포기 다음 날. 이 날짜부터 다시 참여 가능 (NULL이면 제한 없음)
+    tier_score        INT          NOT NULL DEFAULT 0,             -- tier에 활용되는 점수
     CONSTRAINT pk_users          PRIMARY KEY (id),
     CONSTRAINT uk_users_kakao_id UNIQUE (kakao_id),           -- NULL끼리는 중복으로 보지 않아 탈퇴자가 여러 명이어도 OK
+    CONSTRAINT uk_users_nickname UNIQUE (nickname),           -- 닉네임 중복 불가 (대소문자 구분 없음, 탈퇴 회원 닉네임도 계속 점유)
     -- 활성 회원은 kakao_id 필수, 탈퇴 회원은 kakao_id가 반드시 비어 있어야 함
     CONSTRAINT ck_users_withdrawal CHECK ((deleted_at IS NULL) = (kakao_id IS NOT NULL))
 ) ENGINE = InnoDB;
@@ -43,17 +46,6 @@ CREATE TABLE category
     excludable BOOLEAN     NOT NULL DEFAULT FALSE,
     CONSTRAINT pk_category      PRIMARY KEY (id),
     CONSTRAINT uk_category_code UNIQUE (code)
-) ENGINE = InnoDB;
-
-
-CREATE TABLE badge
-(
-    id             BIGINT       NOT NULL AUTO_INCREMENT,
-    code           VARCHAR(50)  NOT NULL,
-    name           VARCHAR(50)  NOT NULL,
-    description    VARCHAR(255) NOT NULL,
-    CONSTRAINT pk_badge      PRIMARY KEY (id),
-    CONSTRAINT uk_badge_code UNIQUE (code)
 ) ENGINE = InnoDB;
 
 -- =========================================================
@@ -134,30 +126,44 @@ CREATE TABLE expense
     INDEX idx_expense_participation_spent (participation_id, spent_at)
 ) ENGINE = InnoDB;
 
-CREATE TABLE challenge_result
-(
-    id               BIGINT   NOT NULL AUTO_INCREMENT,
-    participation_id BIGINT   NOT NULL,
-    room_id          BIGINT   NOT NULL,               -- 랭킹을 방 단위로 인덱스 정렬하기 위한 비정규화 컬럼
-    used_amount      INT      NOT NULL DEFAULT 0,
-    excluded_amount  INT      NOT NULL DEFAULT 0,
-    saved_amount     INT      NOT NULL DEFAULT 0,     -- 음수 가능
-    rank_no          INT      NULL,                   -- 순위 대상이 아니면 NULL (순위 대상 여부 = rank_no IS NOT NULL)
-    success          BOOLEAN  NOT NULL DEFAULT FALSE,
-    settled_at       DATETIME NOT NULL,
-    CONSTRAINT pk_challenge_result               PRIMARY KEY (id),
-    -- room_id가 실제 참여의 방과 다르게 들어가지 못하도록 (participation_id, room_id)를 묶어서 참조
-    CONSTRAINT fk_challenge_result_participation FOREIGN KEY (participation_id, room_id)
-        REFERENCES participation (id, room_id) ON DELETE CASCADE,
-    -- participation_id 하나에 room_id는 하나뿐이라 UNIQUE(participation_id)와 같은 효과 (정산 중복 방지)
-    -- + 위 복합 FK의 인덱스 역할까지 겸함
-    CONSTRAINT uk_challenge_result_participation UNIQUE (participation_id, room_id),
-    CONSTRAINT ck_challenge_result_rank          CHECK (rank_no IS NULL OR rank_no >= 1),
-    -- 방 랭킹: WHERE room_id = ? AND rank_no IS NOT NULL ORDER BY rank_no, id → 정렬 없이 인덱스 순서대로 읽음
-    -- (InnoDB 보조 인덱스 끝에는 PK(id)가 자동으로 붙어 동점자 정렬·페이징도 안정적)
-    INDEX idx_challenge_result_room_rank (room_id, rank_no)
-) ENGINE = InnoDB;
-
+CREATE TABLE challenge_result (
+            id BIGINT NOT NULL AUTO_INCREMENT,
+            participation_id  BIGINT       NOT NULL,
+            room_id           BIGINT       NOT NULL,
+            used_amount       INT          NOT NULL DEFAULT 0,
+            excluded_amount   INT          NOT NULL DEFAULT 0,
+            saved_amount      INT          NOT NULL DEFAULT 0,
+            ranked            TINYINT(1)   NOT NULL DEFAULT 0,
+            rank_no           INT          NULL,
+            excluded_reason   VARCHAR(20)  NULL,
+            settled_at        DATETIME     NOT NULL,
+            PRIMARY KEY (id),
+            UNIQUE KEY uk_challenge_result_participation (participation_id, room_id),
+            KEY idx_challenge_result_room_rank (room_id, rank_no),
+            CONSTRAINT fk_challenge_result_participation FOREIGN KEY (participation_id, room_id) REFERENCES participation (id, room_id),
+            CONSTRAINT chk_challenge_result_rank CHECK (
+                                      (ranked = 1 AND rank_no IS NOT NULL AND excluded_reason IS NULL)
+                                          OR (ranked = 0 AND rank_no IS NULL
+                                          AND excluded_reason IN ('GAVE_UP', 'OVER_BUDGET', 'UNLINKED'))
+                                      )
+);
+CREATE TABLE room_result_stats (
+     room_id       BIGINT    NOT NULL,
+     ranked_count  INT       NOT NULL,
+     max_used      INT       NULL,
+     min_used      INT       NULL,
+     average_used  INT       NULL,
+     median_used   INT       NULL,
+     settled_at    DATETIME  NOT NULL,
+    PRIMARY KEY (room_id),
+    CONSTRAINT fk_room_result_stats_room FOREIGN KEY (room_id) REFERENCES room (id),
+    CONSTRAINT chk_room_result_stats_group CHECK (
+                                       (ranked_count = 0 AND max_used IS NULL AND min_used IS NULL
+                                           AND average_used IS NULL AND median_used IS NULL)
+                                           OR (ranked_count > 0 AND max_used IS NOT NULL AND min_used IS NOT NULL
+                                           AND average_used IS NOT NULL AND median_used IS NOT NULL)
+                                       )
+);
 -- =========================================================
 -- 4. 결제 연동 / 칭호
 -- =========================================================
@@ -173,21 +179,4 @@ CREATE TABLE payment_link
     CONSTRAINT fk_payment_link_user    FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
     CONSTRAINT uk_payment_link_user    UNIQUE (user_id),
     CONSTRAINT uk_payment_link_fintech UNIQUE (fintech_use_num)
-) ENGINE = InnoDB;
-
-CREATE TABLE user_badge
-(
-    id                BIGINT   NOT NULL AUTO_INCREMENT,
-    user_id           BIGINT   NOT NULL,
-    badge_id          BIGINT   NOT NULL,
-    is_representative BOOLEAN  NOT NULL DEFAULT FALSE,
-    earned_at         DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    -- 대표 칭호일 때만 user_id, 그 외엔 NULL → 한 사람당 대표 칭호 1개를 DB가 보장
-    rep_user_id       BIGINT GENERATED ALWAYS AS
-        (CASE WHEN is_representative THEN user_id END) STORED,
-    CONSTRAINT pk_user_badge                PRIMARY KEY (id),
-    CONSTRAINT fk_user_badge_user           FOREIGN KEY (user_id)  REFERENCES users (id),  -- 생성 컬럼의 기준 컬럼이라 CASCADE 불가
-    CONSTRAINT fk_user_badge_badge          FOREIGN KEY (badge_id) REFERENCES badge (id),
-    CONSTRAINT uk_user_badge_user_badge     UNIQUE (user_id, badge_id),
-    CONSTRAINT uk_user_badge_representative UNIQUE (rep_user_id)
 ) ENGINE = InnoDB;
