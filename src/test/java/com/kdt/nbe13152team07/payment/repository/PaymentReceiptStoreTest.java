@@ -10,6 +10,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import tools.jackson.databind.json.JsonMapper;
@@ -17,9 +18,11 @@ import tools.jackson.databind.json.JsonMapper;
 import java.time.Duration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.verify;
 
 /**
@@ -159,6 +162,40 @@ class PaymentReceiptStoreTest {
             store.release(Type.CANCEL, TX);
 
             verify(redisTemplate).delete(CANCEL_KEY);
+        }
+    }
+
+    // [추가] Redis가 죽어도 결제 수신이 500으로 멈추지 않는다 (중복은 DB UNIQUE 제약이 막음)
+    @Nested
+    class Redis_장애 {
+
+        private final RedisConnectionFailureException down = new RedisConnectionFailureException("Redis down");
+
+        @Test
+        void tryStart는_true를_돌려줘서_처리를_진행시킨다() {
+            given(redisTemplate.opsForValue()).willReturn(valueOps);
+            given(valueOps.setIfAbsent(APPROVE_KEY, PROCESSING, TTL)).willThrow(down);
+
+            assertThat(store.tryStart(Type.APPROVE, TX)).isTrue();
+        }
+
+        @Test
+        void saveResult는_예외를_던지지_않는다() {
+            // DB는 이미 커밋됐으므로 응답은 정상으로 나가야 함
+            given(redisTemplate.opsForValue()).willReturn(valueOps);
+            willThrow(down).given(valueOps).set(eq(APPROVE_KEY), anyString(), eq(TTL));
+
+            assertThatCode(() -> store.saveResult(Type.APPROVE, TX, PaymentReceiptResponse.canceled(TX)))
+                    .doesNotThrowAnyException();
+        }
+
+        @Test
+        void release는_예외를_던지지_않는다() {
+            // 원래 처리 실패 예외를 Redis 예외가 가리면 안 됨
+            given(redisTemplate.delete(APPROVE_KEY)).willThrow(down);
+
+            assertThatCode(() -> store.release(Type.APPROVE, TX))
+                    .doesNotThrowAnyException();
         }
     }
 }

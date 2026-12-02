@@ -27,6 +27,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -45,6 +46,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -92,8 +94,68 @@ class PaymentReceiveServiceTest {
     // 원하는 "지금"으로 서비스를 만든다 (종료일 경계 테스트에서 시각을 바꿀 때 사용)
     private PaymentReceiveService serviceAt(LocalDateTime now) {
         Clock clock = Clock.fixed(now.atZone(SEOUL).toInstant(), SEOUL);
-        return new PaymentReceiveService(receiptStore, paymentLinkRepository, participationRepository,
-                categoryClassifier, expenseService, expenseRepository, clock);
+        // [수정] DB 작업이 PaymentRecordService로 분리됨 → 진짜 RecordService(안의 저장소는 mock)를 끼워서
+        //        기존 테스트들이 "입구(Redis) + DB 로직"을 그대로 함께 검증하게 함
+        PaymentRecordService recordService = new PaymentRecordService(paymentLinkRepository,
+                participationRepository, categoryClassifier, expenseService, expenseRepository, clock);
+        return new PaymentReceiveService(receiptStore, recordService, clock);
+    }
+
+    // ===================================================================================
+    // [추가] Redis 결과는 DB 커밋이 끝난 "뒤"에만 쓴다
+    //    RecordService를 가짜로 두고, 그 호출(= 트랜잭션 + 커밋)이 실패/성공할 때 Redis를 어떻게 다루는지 확인
+    // ===================================================================================
+    @Nested
+    class 커밋_순서 {
+
+        private final PaymentRecordService recordService = mock(PaymentRecordService.class);
+        private PaymentReceiveService orderService;
+
+        @BeforeEach
+        void setUp() {
+            Clock clock = Clock.fixed(NOW.atZone(SEOUL).toInstant(), SEOUL);
+            orderService = new PaymentReceiveService(receiptStore, recordService, clock);
+        }
+
+        @Test
+        void 커밋이_실패하면_결과를_저장하지_않고_깃발만_지운다() {
+            given(receiptStore.tryStart(Type.APPROVE, TX)).willReturn(true);
+            // 트랜잭션 커밋 실패도 recordService 호출에서 예외로 올라옴
+            given(recordService.record(any(), any())).willThrow(new RuntimeException("commit 실패"));
+
+            assertThatThrownBy(() -> orderService.receive(request(NOW)))
+                    .hasMessage("commit 실패");
+
+            // 전에는 커밋 전에 RECORDED를 써 버려서, 롤백돼도 재시도가 DUPLICATE로 막혔음
+            verify(receiptStore).release(Type.APPROVE, TX);
+            verify(receiptStore, never()).saveResult(any(), anyString(), any());
+        }
+
+        @Test
+        void 커밋이_끝난_뒤에_결과를_저장한다() {
+            PaymentReceiptResponse recorded = PaymentReceiptResponse.recorded(TX, EXPENSE_ID, "CAFE", false);
+            given(receiptStore.tryStart(Type.APPROVE, TX)).willReturn(true);
+            given(recordService.record(any(), any())).willReturn(recorded);
+
+            orderService.receive(request(NOW));
+
+            // 순서: DB 처리(커밋 포함) → Redis 결과 저장
+            InOrder order = inOrder(recordService, receiptStore);
+            order.verify(recordService).record(any(), any());
+            order.verify(receiptStore).saveResult(Type.APPROVE, TX, recorded);
+        }
+
+        @Test
+        void 취소도_커밋이_실패하면_결과를_저장하지_않고_깃발만_지운다() {
+            given(receiptStore.tryStart(Type.CANCEL, TX)).willReturn(true);
+            given(recordService.cancel(TX)).willThrow(new RuntimeException("commit 실패"));
+
+            assertThatThrownBy(() -> orderService.cancel(TX))
+                    .hasMessage("commit 실패");
+
+            verify(receiptStore).release(Type.CANCEL, TX);
+            verify(receiptStore, never()).saveResult(any(), anyString(), any());
+        }
     }
 
     // ===================================================================================
