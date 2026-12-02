@@ -48,17 +48,6 @@ CREATE TABLE category
     CONSTRAINT uk_category_code UNIQUE (code)
 ) ENGINE = InnoDB;
 
-
-CREATE TABLE badge
-(
-    id             BIGINT       NOT NULL AUTO_INCREMENT,
-    code           VARCHAR(50)  NOT NULL,
-    name           VARCHAR(50)  NOT NULL,
-    description    VARCHAR(255) NOT NULL,
-    CONSTRAINT pk_badge      PRIMARY KEY (id),
-    CONSTRAINT uk_badge_code UNIQUE (code)
-) ENGINE = InnoDB;
-
 -- =========================================================
 -- 2. 챌린지 방
 -- =========================================================
@@ -190,21 +179,4 @@ CREATE TABLE payment_link
     CONSTRAINT fk_payment_link_user    FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
     CONSTRAINT uk_payment_link_user    UNIQUE (user_id),
     CONSTRAINT uk_payment_link_fintech UNIQUE (fintech_use_num)
-) ENGINE = InnoDB;
-
-CREATE TABLE user_badge
-(
-    id                BIGINT   NOT NULL AUTO_INCREMENT,
-    user_id           BIGINT   NOT NULL,
-    badge_id          BIGINT   NOT NULL,
-    is_representative BOOLEAN  NOT NULL DEFAULT FALSE,
-    earned_at         DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    -- 대표 칭호일 때만 user_id, 그 외엔 NULL → 한 사람당 대표 칭호 1개를 DB가 보장
-    rep_user_id       BIGINT GENERATED ALWAYS AS
-        (CASE WHEN is_representative THEN user_id END) STORED,
-    CONSTRAINT pk_user_badge                PRIMARY KEY (id),
-    CONSTRAINT fk_user_badge_user           FOREIGN KEY (user_id)  REFERENCES users (id),  -- 생성 컬럼의 기준 컬럼이라 CASCADE 불가
-    CONSTRAINT fk_user_badge_badge          FOREIGN KEY (badge_id) REFERENCES badge (id),
-    CONSTRAINT uk_user_badge_user_badge     UNIQUE (user_id, badge_id),
-    CONSTRAINT uk_user_badge_representative UNIQUE (rep_user_id)
 ) ENGINE = InnoDB;
