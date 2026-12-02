@@ -13,4 +13,7 @@ public interface UserRepository extends JpaRepository<User, Long> {
     // 나를 제외하고 같은 닉네임을 쓰는 회원이 있는지
     boolean existsByNicknameAndIdNot(String nickname, Long id);
 
+    // 같은 닉네임을 쓰는 회원이 있는지
+    boolean existsByNickname(String nickname);
+
 }
