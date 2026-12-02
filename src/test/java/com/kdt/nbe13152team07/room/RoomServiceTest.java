@@ -20,12 +20,10 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.SliceImpl;
+import org.springframework.test.util.ReflectionTestUtils;
 
-import java.time.Clock;
-import java.time.Instant;
-import java.time.LocalDate;
-import java.time.LocalDateTime;
-import java.time.ZoneId;
+import java.time.*;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -33,9 +31,7 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.*;
 
 /*
  * RoomService 단위 테스트 (DB·스프링 없이 Mockito로 실행)
@@ -541,9 +537,15 @@ class RoomServiceTest {
         given(roomRepository.findRecruitingRooms(RoomStatus.RECRUITING, Visibility.PUBLIC, TODAY,
                 PeriodType.WEEK1, 100000, pageable))
                 .willReturn(new SliceImpl<>(List.of(room), pageable, true));
-        given(participationRepository.countByRoomIdAndStatus(any(), any())).willReturn(5L);
+        // 참여자 수는 한 번에 조회 → 결과 한 줄 = [방 id, 참여자 수]
+        // (new Room(...)은 id가 null이라, 키를 room.getId()로 맞춰 Map에서 꺼낼 수 있게 함)
+        given(participationRepository.countActiveByRoomIds(any(), any()))
+                .willReturn(List.<Object[]>of(new Object[]{room.getId(), 5L}));
+        // Categories는 id를 생성자로 받지 않음 → 테스트에서만 직접 넣기 (이름 Map의 키로 쓰임)
+        Categories utility = new Categories("UTILITY", "공과금", true);
+        ReflectionTestUtils.setField(utility, "id", 6L);
         given(categoriesRepository.findAllById(Set.of(6L)))
-                .willReturn(List.of(new Categories("UTILITY", "공과금", true)));
+                .willReturn(List.of(utility));
 
         SliceResponse<RoomSummaryResponse> result = roomService.getRecruitingRooms(PeriodType.WEEK1, 100000, pageable);
 
@@ -557,6 +559,73 @@ class RoomServiceTest {
         assertTrue(result.hasNext());
         assertEquals(0, result.page());
         assertEquals(20, result.size());
+        // R3에서는 방마다 COUNT 하지 않는다 (N+1 제거)
+        verify(participationRepository, never()).countByRoomIdAndStatus(any(), any());
+    }
+    @Test
+    void 참여자_수는_방_id로_찾고_결과에_없는_방은_0명이다() {
+        Pageable pageable = PageRequest.of(0, 20);
+        Room room1 = new Room("방1", PeriodType.WEEK1, Visibility.PUBLIC, 100000, 20,
+                LocalDate.of(2026, 11, 30), LocalDate.of(2026, 12, 6), null, Set.of());
+        Room room2 = new Room("방2", PeriodType.WEEK1, Visibility.PUBLIC, 100000, 20,
+                LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 7), null, Set.of());
+        // id는 DB가 만들어서 단위 테스트에서는 null → 테스트에서만 직접 넣기
+        ReflectionTestUtils.setField(room1, "id", 1L);
+        ReflectionTestUtils.setField(room2, "id", 2L);
+
+        given(roomRepository.findRecruitingRooms(RoomStatus.RECRUITING, Visibility.PUBLIC, TODAY,
+                null, null, pageable))
+                .willReturn(new SliceImpl<>(List.of(room1, room2), pageable, false));
+        // 서비스가 두 방의 id를 모아 "한 번" 넘겨야 이 stub이 맞는다
+        // 1번 방만 5명, 2번 방은 결과에 없음 (참여자 0명이면 GROUP BY 결과에 행이 없다)
+        given(participationRepository.countActiveByRoomIds(List.of(1L, 2L), ParticipationStatus.ACTIVE))
+                .willReturn(List.<Object[]>of(new Object[]{1L, 5L}));
+
+        SliceResponse<RoomSummaryResponse> result = roomService.getRecruitingRooms(null, null, pageable);
+
+        assertEquals(5L, result.content().get(0).memberCount(), "1번 방은 조회 결과의 5명");
+        assertEquals(0L, result.content().get(1).memberCount(), "결과에 없는 2번 방은 0명");
+        // 방이 2개여도 COUNT 쿼리는 한 번
+        verify(participationRepository, times(1)).countActiveByRoomIds(any(), any());
+    }
+
+    @Test
+    void 카테고리_이름은_모든_방의_id를_모아_한_번만_조회한다() {
+        // given: 방1 {6, 8}, 방2 {8, 9} → 8이 겹친다
+        Pageable pageable = PageRequest.of(0, 20);
+        Room room1 = new Room("방1", PeriodType.WEEK1, Visibility.PUBLIC, 100000, 20,
+                LocalDate.of(2026, 11, 30), LocalDate.of(2026, 12, 6), null, Set.of(6L, 8L));
+        Room room2 = new Room("방2", PeriodType.WEEK1, Visibility.PUBLIC, 100000, 20,
+                LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 7), null, Set.of(8L, 9L));
+        ReflectionTestUtils.setField(room1, "id", 1L);
+        ReflectionTestUtils.setField(room2, "id", 2L);
+
+        // Categories는 id를 생성자로 받지 않음 → 테스트에서만 직접 넣기
+        Categories utility = new Categories("UTILITY", "공과금", true);
+        Categories telecom = new Categories("TELECOM", "통신비", true);
+        Categories transport = new Categories("TRANSPORT", "교통비", true);
+        ReflectionTestUtils.setField(utility, "id", 6L);
+        ReflectionTestUtils.setField(telecom, "id", 8L);
+        ReflectionTestUtils.setField(transport, "id", 9L);
+
+        given(roomRepository.findRecruitingRooms(RoomStatus.RECRUITING, Visibility.PUBLIC, TODAY,
+                null, null, pageable))
+                .willReturn(new SliceImpl<>(List.of(room1, room2), pageable, false));
+        given(participationRepository.countActiveByRoomIds(any(), any())).willReturn(List.of());
+        // 서비스가 두 방의 카테고리 id를 합쳐(겹치는 8은 한 번) 넘겨야 이 stub이 맞는다
+        given(categoriesRepository.findAllById(Set.of(6L, 8L, 9L)))
+                .willReturn(List.of(utility, telecom, transport));
+
+        // when
+        SliceResponse<RoomSummaryResponse> result = roomService.getRecruitingRooms(null, null, pageable);
+
+        // then: Set 순서가 보장되지 않으므로 순서와 무관하게 비교
+        assertEquals(Set.of("공과금", "통신비"), new HashSet<>(result.content().get(0).excludedCategories()),
+                "방1은 공과금·통신비");
+        assertEquals(Set.of("통신비", "교통비"), new HashSet<>(result.content().get(1).excludedCategories()),
+                "방2는 통신비·교통비");
+        // 방이 2개여도 카테고리 조회는 한 번
+        verify(categoriesRepository, times(1)).findAllById(any());
     }
 
     @Test
@@ -570,6 +639,8 @@ class RoomServiceTest {
 
         assertTrue(result.content().isEmpty(), "빈 목록도 200 + 빈 content (명세 공통 규칙)");
         assertFalse(result.hasNext());
+        // 빈 목록이면 참여자 수 조회 자체를 하지 않는다
+        verify(participationRepository, never()).countActiveByRoomIds(any(), any());
     }
 
     // ===== 시작일 스케줄러 (findRoomIdsToStart + startRoom, 방마다 트랜잭션) =====
