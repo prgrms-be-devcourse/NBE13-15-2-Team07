@@ -2,6 +2,7 @@ package com.kdt.nbe13152team07.user.controller;
 
 import com.kdt.nbe13152team07.global.common.PageResponse;
 import com.kdt.nbe13152team07.global.security.LoginUser;
+import com.kdt.nbe13152team07.global.security.RefreshTokenCookie;
 import com.kdt.nbe13152team07.user.dto.MyProfileResponse;
 import com.kdt.nbe13152team07.user.dto.NicknameUpdateRequest;
 import com.kdt.nbe13152team07.user.dto.ParticipationFilter;
@@ -10,11 +11,12 @@ import com.kdt.nbe13152team07.user.service.UserService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
-// 회원 API -> 내 정보 조회, 닉네임 수정
+// 회원 API -> 내 정보 조회, 닉네임 수정, 회원 탈퇴
 // 경로의 me = 토큰 주인 -> userId를 URL로 받지 않아 남의 정보를 조회 및 수정할 수 없음
 // 토큰 없음 및 만료는 Security 필터에서 401로 먼저 걸러져서 여기까지 오지 않음
 @RestController
@@ -23,6 +25,7 @@ import org.springframework.web.bind.annotation.*;
 public class UserController {
 
     private final UserService userService;      // 업무 처리 서비스
+    private final RefreshTokenCookie refreshTokenCookie;    // 탈퇴 시 refresh 쿠키 삭제
 
     // 내 정보 조회 -> 200 MyProfile
     @GetMapping
@@ -54,6 +57,20 @@ public class UserController {
             Pageable pageable
     ) {
         return ResponseEntity.ok(userService.getMyParticipations(loginUser.userId(), status, pageable));
+    }
+
+    // 회원 탈퇴 -> 204 + refresh 쿠키 삭제
+    @DeleteMapping
+    public ResponseEntity<Void> withdraw(@AuthenticationPrincipal LoginUser loginUser) {
+
+        // 서버 쪽 정리
+        userService.withdraw(loginUser.userId());
+
+        // 브라우저 쪽 정리
+        return ResponseEntity.noContent()
+                .header(HttpHeaders.SET_COOKIE, refreshTokenCookie.delete().toString())
+                .build();
+
     }
 
 }
