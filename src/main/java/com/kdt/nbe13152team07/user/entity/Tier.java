@@ -2,7 +2,7 @@ package com.kdt.nbe13152team07.user.entity;
 
 public enum Tier {
     BRONZE(0), SILVER(30), GOLD(90),PLATINUM(150);
-    private int minValue;
+    private final int minValue;
     Tier(int value){
         this.minValue=value;
     }

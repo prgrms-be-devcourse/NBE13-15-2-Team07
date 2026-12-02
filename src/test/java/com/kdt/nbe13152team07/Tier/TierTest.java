@@ -128,6 +128,6 @@ class TierTest {
                 .willThrow(new BusinessException(ErrorCode.USER_NOT_FOUND));
 
         mockMvc.perform(get(URL))
-                .andExpect(status().isNotFound());   // TODO: ErrorCode 상태 코드에 맞추기
+                .andExpect(status().isNotFound());   
     }
 }
