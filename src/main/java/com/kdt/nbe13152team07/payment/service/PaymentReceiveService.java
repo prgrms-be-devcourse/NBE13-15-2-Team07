@@ -71,10 +71,15 @@ public class PaymentReceiveService {
     public PaymentReceiptResponse receive(PaymentApprovedRequest req) {
         String txId = req.transactionId();
 
+        // [수정: paidAt] 결제 시각을 우리 기준 시간대(Clock = Asia/Seoul)의 LocalDateTime으로 바꿈
+        //    Jackson이 OffsetDateTime을 UTC로 바꿔서 줌 (12:30+09:00 → 03:30Z)
+        //    → toLocalDateTime()만 하면 9시간 어긋나므로 atZoneSameInstant로 "같은 순간의 한국 시각"을 구함
+        LocalDateTime paidAt = req.paidAt().atZoneSameInstant(clock.getZone()).toLocalDateTime();
+
         // [추가] ① 미래 시각이면 400 (명세: "미래 시각은 400")
         //    잘못된 요청이므로 Redis에 깃발을 꽂기 "전에" 거른다
         //    → 먼저 꽂으면 10분 동안 같은 txId가 DUPLICATE로 막혀서 고쳐서 다시 보내도 처리가 안 됨
-        validateNotFuture(req.approvedAt());
+        validateNotFuture(paidAt);
 
         // [수정] ② 중복 확인
         //    - 이미 처리된 결제: 첫 응답 내용 그대로, result만 DUPLICATE (명세: "첫 응답과 같은 내용으로 200(DUPLICATE)")
@@ -97,7 +102,7 @@ public class PaymentReceiveService {
 
             // ④ 사용자 → 진행 중 참여 + 결제 시각이 방 기간 안인지
             Optional<Participation> participation = participationRepository.findByActiveUserId(userId)
-                    .filter(p -> isRecordable(p, req.approvedAt().toLocalDate()));
+                    .filter(p -> isRecordable(p, paidAt.toLocalDate()));
             if (participation.isEmpty()) {
                 return save(txId, PaymentReceiptResponse.ignored(txId, ReceiptResult.IGNORED_NO_ACTIVE_CHALLENGE));
             }
@@ -112,7 +117,7 @@ public class PaymentReceiveService {
                     category.getId(),
                     Math.toIntExact(req.amount()),
                     req.merchantName(),
-                    req.approvedAt(),
+                    paidAt,
                     txId
             ));
 
@@ -178,12 +183,12 @@ public class PaymentReceiveService {
     }
 
     // [추가] 결제 시각이 "지금 + 허용 오차"보다 뒤면 400
-    //    @PastOrPresent(DTO 검증)를 쓰지 않은 이유: Bean Validation은 우리 Clock 빈이 아니라 JVM 기본 시간대를 씀
-    //    → 배포 서버가 UTC면 한국 시각으로 온 approvedAt이 9시간 미래로 보여 정상 결제가 400이 됨
+    //    @PastOrPresent(DTO 검증)를 쓰지 않은 이유: 우리 Clock 빈이 아니라 시스템 시계를 써서
+    //    테스트에서 Clock.fixed로 시각을 고정할 수 없고, 허용 오차(ALLOWED_CLOCK_SKEW)도 줄 수 없음
     //    오류 코드: 지금 400은 VALIDATION_ERROR 하나뿐이라 사용. 명세 오류 표에 전용 코드가 있으면 교체
-    private void validateNotFuture(LocalDateTime approvedAt) {
+    private void validateNotFuture(LocalDateTime paidAt) {
         LocalDateTime limit = LocalDateTime.now(clock).plus(ALLOWED_CLOCK_SKEW);
-        if (approvedAt.isAfter(limit)) {
+        if (paidAt.isAfter(limit)) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR);
         }
     }

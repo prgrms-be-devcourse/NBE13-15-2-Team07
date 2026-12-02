@@ -74,7 +74,8 @@ class RoomServiceTest {
                 categoriesRepository,
                 paymentLinkService,
                 userRepository,
-                fixedClock);
+                fixedClock,
+                new RoomOptionsCache(categoriesRepository));   // 진짜 객체 (스프링 밖이라 캐시 없이 매번 계산)
     }
 
     // ===== 도우미 =====
@@ -652,5 +653,86 @@ class RoomServiceTest {
         given(roomRepository.findById(ROOM_ID)).willReturn(Optional.empty());
 
         assertEquals(ErrorCode.ROOM_NOT_FOUND, errorCodeOf(() -> roomService.startRoom(ROOM_ID, TODAY)));
+    }
+
+    // ===== R7 시작 전 참여 취소 =====
+
+    private Participation participationOf(User user, Room room) {
+        return new Participation(user, room, LocalDateTime.now(fixedClock));
+    }
+
+    @Test
+    void 다른_사람이_남아_있으면_내_참여만_삭제하고_방은_그대로다() {
+        Room room = room(Visibility.PUBLIC, null);   // 시작일 11/30 (오늘 11/24보다 뒤)
+        Participation mine = participationOf(User.create("1001", "나", null, LocalDateTime.now(fixedClock)), room);
+        given(roomRepository.findById(ROOM_ID)).willReturn(Optional.of(room));
+        given(participationRepository.findByRoomIdAndUserIdAndStatus(ROOM_ID, USER_ID, ParticipationStatus.ACTIVE))
+                .willReturn(Optional.of(mine));
+        given(participationRepository.countByRoomIdAndStatus(ROOM_ID, ParticipationStatus.ACTIVE)).willReturn(2L);
+
+        roomService.leave(ROOM_ID, USER_ID);
+
+        verify(participationRepository).delete(mine);
+        assertEquals(RoomStatus.RECRUITING, room.getStatus());
+    }
+
+    @Test
+    void 마지막_사람이_나가면_방을_닫는다() {
+        Room room = room(Visibility.PUBLIC, null);
+        Participation mine = participationOf(User.create("1001", "나", null, LocalDateTime.now(fixedClock)), room);
+        given(roomRepository.findById(ROOM_ID)).willReturn(Optional.of(room));
+        given(participationRepository.findByRoomIdAndUserIdAndStatus(ROOM_ID, USER_ID, ParticipationStatus.ACTIVE))
+                .willReturn(Optional.of(mine));
+        given(participationRepository.countByRoomIdAndStatus(ROOM_ID, ParticipationStatus.ACTIVE)).willReturn(0L);
+
+        roomService.leave(ROOM_ID, USER_ID);
+
+        assertEquals(RoomStatus.DELETED, room.getStatus(), "0명이 되면 room.delete()");
+    }
+
+    @Test
+    void 취소하면_다음_날부터_다시_참여할_수_있다() {
+        // canJoin(묻기)이 아니라 restrictRejoin(기록하기)을 불렀는지 확인하는 테스트
+        Room room = room(Visibility.PUBLIC, null);
+        User me = User.create("1001", "나", null, LocalDateTime.now(fixedClock));
+        given(roomRepository.findById(ROOM_ID)).willReturn(Optional.of(room));
+        given(participationRepository.findByRoomIdAndUserIdAndStatus(ROOM_ID, USER_ID, ParticipationStatus.ACTIVE))
+                .willReturn(Optional.of(participationOf(me, room)));
+        given(participationRepository.countByRoomIdAndStatus(ROOM_ID, ParticipationStatus.ACTIVE)).willReturn(1L);
+
+        roomService.leave(ROOM_ID, USER_ID);
+
+        assertFalse(me.canJoin(TODAY), "오늘은 다시 참여할 수 없음");
+        assertTrue(me.canJoin(TODAY.plusDays(1)), "내일부터 참여 가능");
+    }
+
+    @Test
+    void 없는_방에서_취소하면_404() {
+        given(roomRepository.findById(ROOM_ID)).willReturn(Optional.empty());
+
+        assertEquals(ErrorCode.ROOM_NOT_FOUND, errorCodeOf(() -> roomService.leave(ROOM_ID, USER_ID)));
+        verify(participationRepository, never()).delete(any());
+    }
+
+    @Test
+    void 참여_중이_아닌_방에서_취소하면_403() {
+        given(roomRepository.findById(ROOM_ID)).willReturn(Optional.of(room(Visibility.PUBLIC, null)));
+        given(participationRepository.findByRoomIdAndUserIdAndStatus(ROOM_ID, USER_ID, ParticipationStatus.ACTIVE))
+                .willReturn(Optional.empty());
+
+        assertEquals(ErrorCode.NOT_ROOM_MEMBER, errorCodeOf(() -> roomService.leave(ROOM_ID, USER_ID)));
+        verify(participationRepository, never()).delete(any());
+    }
+
+    @Test
+    void 시작일_당일부터는_취소할_수_없다_409() {
+        // 시작한 뒤에는 R7(취소)이 아니라 P2(포기)로
+        Room startsToday = recruitingRoom("오늘 시작");   // 시작일 = 오늘(11/24)
+        given(roomRepository.findById(ROOM_ID)).willReturn(Optional.of(startsToday));
+        given(participationRepository.findByRoomIdAndUserIdAndStatus(ROOM_ID, USER_ID, ParticipationStatus.ACTIVE))
+                .willReturn(Optional.of(participationOf(User.create("1001", "나", null, LocalDateTime.now(fixedClock)), startsToday)));
+
+        assertEquals(ErrorCode.ROOM_NOT_RECRUITING, errorCodeOf(() -> roomService.leave(ROOM_ID, USER_ID)));
+        verify(participationRepository, never()).delete(any());
     }
 }

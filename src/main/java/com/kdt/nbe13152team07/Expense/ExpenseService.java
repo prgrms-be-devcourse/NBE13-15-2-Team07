@@ -2,16 +2,16 @@ package com.kdt.nbe13152team07.Expense;
 
 import com.kdt.nbe13152team07.Categories.Categories;
 import com.kdt.nbe13152team07.Categories.CategoriesRepository;
+import com.kdt.nbe13152team07.Participation.ExpenseSummary;
 import com.kdt.nbe13152team07.Participation.Participation;
-import com.kdt.nbe13152team07.global.common.PageResponse;
 import com.kdt.nbe13152team07.global.error.BusinessException;
 import com.kdt.nbe13152team07.global.error.ErrorCode;
 import com.kdt.nbe13152team07.room.ParticipationRepository;
 import com.kdt.nbe13152team07.room.Room;
 import com.kdt.nbe13152team07.room.RoomStatus;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Slice;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -79,19 +79,17 @@ public class ExpenseService {
     }
 
    @Transactional(readOnly = true)
-   public PageResponse<ExpenseResponse> findMyExpenses(Long userId, ExpenseViewRequest request, int page, int size) {
-       Page<ExpenseResponse> result = expenseRepository
-               .findMyExpensesByDate(userId ,request.start(), request.end(),clock.getZone(), request.categoryId(), PageRequest.of(page, Math.min(size, 100)))
-               .map(this::toResponse);
+   public ExpenseSliceResponse findMyExpenses(Long userId, ExpenseViewRequest request, int page, int size) {
+        ZoneId zone=clock.getZone();
+        OffsetDateTime start=request.start().atStartOfDay(zone).toOffsetDateTime();
+        OffsetDateTime end=request.end().plusDays(1).atStartOfDay(zone).toOffsetDateTime();
 
-       return PageResponse.from(result);
+       Slice<ExpenseResponse> slice = expenseRepository
+               .findMyExpenseItems(userId ,start, end,request.categoryId(), PageRequest.of(Math.max(page,0),Math.min(Math.max(size,1),100)));
+       ExpenseSummary summary=expenseRepository.summarizeMyExpenses(userId,start,end,request.categoryId());
+
+
+       return ExpenseSliceResponse.ofExpense(summary,slice);
    }
-    private ExpenseResponse toResponse(Expense expense){
-        return new ExpenseResponse(expense.getId(),expense.getCategoryId().getId(),expense.getCategoryId().getName(),expense.getAmount(),expense.getMerchantName(),expense.getSpentAt(),expense.getCategoryId().getExcludable());
-    }
-
-
-
-
 
 }

@@ -36,6 +36,7 @@ public class RoomService {
     private final PaymentLinkService paymentLinkService;
     private final UserRepository userRepository;
     private final Clock clock;
+    private final RoomOptionsCache roomOptionsCache;
 
 
     public RoomService(RoomRepository roomRepository,
@@ -45,7 +46,8 @@ public class RoomService {
                        CategoriesRepository categoriesRepository,
                        PaymentLinkService paymentLinkService,
                        UserRepository userRepository,
-                       Clock clock
+                       Clock clock,
+                       RoomOptionsCache roomOptionsCache
     ) {
         this.roomRepository = roomRepository;
         this.startDatePolicy = startDatePolicy;
@@ -55,6 +57,7 @@ public class RoomService {
         this.paymentLinkService = paymentLinkService;
         this.userRepository = userRepository;
         this.clock = clock;
+        this.roomOptionsCache = roomOptionsCache;
 
     }
 
@@ -286,20 +289,10 @@ public class RoomService {
     @Transactional(readOnly = true)
     public RoomOptionsResponse getOptions() {
 
-        // ① 기간 3개 (WEEK1, WEEK2, WEEK4)
-        List<RoomOptionsResponse.Period> periods = new ArrayList<>();
-        for (PeriodType type : PeriodType.values()) {
-            periods.add(new RoomOptionsResponse.Period(type, type.getDays(), type.getBudgetLimits()));
-        }
-
-        // ② 제외할 수 있는 카테고리만
-        List<RoomOptionsResponse.ExcludableCategory> excludableCategories = new ArrayList<>();
-        for (Categories category : categoriesRepository.findAllByOrderByIdAsc()) {
-            if (category.getExcludable()) {
-                excludableCategories.add(new RoomOptionsResponse.ExcludableCategory(
-                        category.getId(), category.getCode(), category.getName()));
-            }
-        }
+        // ①② 기간 + 제외 가능 카테고리 (Redis 캐시)
+        RoomStaticOptions staticOptions = roomOptionsCache.load();
+        List<RoomOptionsResponse.Period> periods = staticOptions.periods();
+        List<RoomOptionsResponse.ExcludableCategory> excludableCategories = staticOptions.excludableCategories();
 
         // ③ 시작일 범위 (내일 ~ 14일 뒤)
         RoomOptionsResponse.StartDateRange startDateRange =
@@ -371,6 +364,33 @@ public class RoomService {
             for (Participation participation : remaining) {
                 participation.setStatus(ParticipationStatus.ROOM_CANCELED);
             }
+        }
+    }
+
+    // R7 시작 전 참여 취소
+    @Transactional
+    public void leave(Long roomId, Long userId) {
+        Room room = roomRepository.findById(roomId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.ROOM_NOT_FOUND));
+
+        Participation participation = participationRepository
+                .findByRoomIdAndUserIdAndStatus(roomId, userId, ParticipationStatus.ACTIVE)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_ROOM_MEMBER));
+
+        LocalDate today = LocalDate.now(clock);
+        if (room.getStatus() != RoomStatus.RECRUITING || !today.isBefore(room.getStartDate())) {
+            throw new BusinessException(ErrorCode.ROOM_NOT_RECRUITING);
+        }
+
+        // ① 참여 행 삭제 (UNIQUE(user_id, room_id) 때문에 상태 변경 대신 삭제 — 멘토링 답에 따라 바뀔 수 있음)
+        participationRepository.delete(participation);
+
+        // ② 다음 날부터 재참여 가능
+        participation.getUser().restrictRejoin(today);
+
+        // ③ 남은 사람이 0명이면 방 닫기
+        if (participationRepository.countByRoomIdAndStatus(roomId, ParticipationStatus.ACTIVE) == 0) {
+            room.delete();
         }
     }
 }

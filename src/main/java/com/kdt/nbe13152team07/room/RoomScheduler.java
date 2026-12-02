@@ -50,7 +50,10 @@ public class RoomScheduler {
     public void settleRooms() {
         List<Long> roomIds = roomRepository.findIdsByStatus(RoomStatus.SETTLING);
         for (Long roomId : roomIds) {
-            resultService.settleRoom(roomId);
+           try{ resultService.settleRoom(roomId);}
+           catch(Exception e){
+               log.error("정산 실패 roomId={}",roomId,e);
+           }
         }
     }
 }

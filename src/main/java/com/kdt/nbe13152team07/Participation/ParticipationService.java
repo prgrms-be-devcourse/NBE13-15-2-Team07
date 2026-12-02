@@ -89,12 +89,14 @@ public class ParticipationService {
        int limitAmount=room.getBudgetLimit();
        ExpenseSummary summary=participationRepository.summarize(participation,room.getExcludedCategoryIds());
        int amount=limitAmount-summary.usedAmount();
-       long leftDays= ChronoUnit.DAYS.between(room.getEndDate(),LocalDate.now(clock))+1;
+       LocalDate startDate=room.getStartDate();
+       LocalDate endDate=room.getEndDate();
+       long leftDays= ChronoUnit.DAYS.between(LocalDate.now(clock),endDate)+1;
        long recommendAmount=0L;
        if(leftDays!=0 && amount>=0){
            recommendAmount=amount/leftDays;
        }
-       return new DashBoardResponse(summary.usedAmount(),summary.excludedAmount(),amount,leftDays,recommendAmount);
+       return new DashBoardResponse(room.getId(),limitAmount,summary.usedAmount(),summary.excludedAmount(),amount,startDate,endDate,leftDays,recommendAmount);
 
     }
     private ParticipationResponse toResponse(Participation participation,LocalDate date){
