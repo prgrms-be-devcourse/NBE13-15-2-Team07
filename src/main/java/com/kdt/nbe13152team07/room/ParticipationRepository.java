@@ -81,5 +81,17 @@ public interface ParticipationRepository extends JpaRepository<Participation, Lo
                                                             @Param("statuses") Collection<ParticipationStatus> statuses,
                                                             Pageable pageable);
 
+    // R3 목록: 여러 방의 참여자 수를 한 번에 (결과 한 줄 = [방 id, 참여자 수])
+    // 참여자가 0명인 방은 결과에 없음 → 서비스에서 기본값 0
+    @Query("""
+        select p.room.id, count(p)
+        from Participation p
+        where p.room.id in :roomIds
+          and p.status = :status
+        group by p.room.id
+        """)
+    List<Object[]> countActiveByRoomIds(@Param("roomIds") Collection<Long> roomIds,
+                                        @Param("status") ParticipationStatus status);
+
 
 }

@@ -3,6 +3,7 @@ package com.kdt.nbe13152team07.room;
 import com.kdt.nbe13152team07.global.error.BusinessException;
 import com.kdt.nbe13152team07.global.error.ErrorCode;
 import jakarta.persistence.*;
+import org.hibernate.annotations.BatchSize;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -68,6 +69,7 @@ public class Room {
 
     // 지출 합계에서 뺄 카테고리 ID 목록 (공과금·월세·통신비·교통비 중 0~4개)
     // room_excluded_category(room_id, category_id) 테이블에 따로 저장된다
+    @BatchSize(size = 50)
     @ElementCollection
     @CollectionTable(name = "room_excluded_category",
             joinColumns = @JoinColumn(name = "room_id"))
@@ -78,6 +80,7 @@ public class Room {
     protected Room() {
 
     }
+
 
     /**
      * 방을 새로 만든다 (R2). 상태는 RECRUITING으로 시작한다.
@@ -149,10 +152,7 @@ public class Room {
 
     // 제외 카테고리 ID 목록. 밖에서 고칠 수 없도록 읽기 전용 복사본을 돌려준다
     public Set<Long> getExcludedCategoryIds() {
-
-
         return Set.copyOf(excludedCategoryIds);
-
     }
 
     // 시작일 스케줄러: 모집 중인 방을 진행 중으로

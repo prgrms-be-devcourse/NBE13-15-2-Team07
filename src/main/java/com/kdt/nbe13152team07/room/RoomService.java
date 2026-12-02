@@ -11,18 +11,15 @@ import com.kdt.nbe13152team07.global.error.ErrorCode;
 import com.kdt.nbe13152team07.payment.service.PaymentLinkService;
 import com.kdt.nbe13152team07.user.entity.User;
 import com.kdt.nbe13152team07.user.repository.UserRepository;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Slice;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Set;
+import java.util.*;
 
 @Service
 public class RoomService {
@@ -306,23 +303,55 @@ public class RoomService {
     public SliceResponse<RoomSummaryResponse> getRecruitingRooms(PeriodType periodType,
                                                                  Integer budgetLimit,
                                                                  Pageable pageable) {
+        // 1) 모집 중인 공개 방 목록 조회
         Slice<Room> rooms = roomRepository.findRecruitingRooms(
                 RoomStatus.RECRUITING, Visibility.PUBLIC, LocalDate.now(clock),
                 periodType, budgetLimit, pageable);
 
-        // 방 하나하나를 응답 한 줄로 바꾸기
-        Slice<RoomSummaryResponse> summaries = rooms.map(room -> toSummary(room));
+        // 2) 이번 페이지 방들의 id 모으기
+        List<Long> roomIds = new ArrayList<>();
+        for (Room room : rooms) {
+            roomIds.add(room.getId());
+        }
+
+        // 3) 참여자 수를 한 번에 조회 (방마다 COUNT → 1번)
+        //    [방 id, 개수] 목록 → Map<방 id, 개수>  (방이 없으면 빈 Map → 모두 0)
+        Map<Long, Long> memberCounts = new HashMap<>();
+        if (!roomIds.isEmpty()) {
+            List<Object[]> counts = participationRepository.countActiveByRoomIds(roomIds, ParticipationStatus.ACTIVE);
+            for (Object[] row : counts) {
+                memberCounts.put((Long) row[0], (Long) row[1]);
+            }
+        }
+
+        // 4) 모든 방의 제외 카테고리 id를 하나로 모으기 (겹치는 id는 한 번만)
+        Set<Long> categoryIds = new HashSet<>();
+        for (Room room : rooms) {
+            categoryIds.addAll(room.getExcludedCategoryIds());
+        }
+
+        // 5) 카테고리 이름을 한 번에 조회 → Map<카테고리 id, 이름>
+        Map<Long, String> categoryNames = new HashMap<>();
+        if (!categoryIds.isEmpty()) {
+            for (Categories category : categoriesRepository.findAllById(categoryIds)) {
+                categoryNames.put(category.getId(), category.getName());
+            }
+        }
+
+        // 6) 방 하나하나를 응답 한 줄로 바꾸기
+        Slice<RoomSummaryResponse> summaries = rooms.map(room -> toSummary(room, memberCounts, categoryNames));
 
         return SliceResponse.from(summaries);
     }
 
-    // 방 하나 → R3 목록의 한 줄
-    private RoomSummaryResponse toSummary(Room room) {
-        long memberCount = participationRepository.countByRoomIdAndStatus(room.getId(), ParticipationStatus.ACTIVE);
+    // 방 하나 → R3 목록의 한 줄 (참여자 수·카테고리 이름은 미리 모아 둔 Map에서 꺼냄)
+    private RoomSummaryResponse toSummary(Room room, Map<Long, Long> memberCounts, Map<Long, String> categoryNames) {
+        long memberCount = memberCounts.getOrDefault(room.getId(), 0L);
 
+        // 제외 카테고리 이름: DB 조회 대신 미리 만든 Map에서 꺼내기
         List<String> excludedCategoryNames = new ArrayList<>();
-        for (Categories category : categoriesRepository.findAllById(room.getExcludedCategoryIds())) {
-            excludedCategoryNames.add(category.getName());
+        for (Long categoryId : room.getExcludedCategoryIds()) {
+            excludedCategoryNames.add(categoryNames.get(categoryId));
         }
 
         return new RoomSummaryResponse(
