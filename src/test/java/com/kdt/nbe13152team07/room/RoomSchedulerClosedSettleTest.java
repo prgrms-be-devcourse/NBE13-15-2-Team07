@@ -26,7 +26,6 @@ import static org.mockito.Mockito.times;
 
 /**
  * RoomScheduler 단위 테스트.
- *
  * 스프링을 띄우지 않는다(@SpringBootTest, @WebMvcTest 없음).
  * 스케줄러는 "언제 실행되느냐(cron)"와 "실행되면 무엇을 부르느냐"로 나뉘는데,
  * cron 시각은 스프링이 책임지는 부분이라 여기서는 메서드를 직접 호출해서
