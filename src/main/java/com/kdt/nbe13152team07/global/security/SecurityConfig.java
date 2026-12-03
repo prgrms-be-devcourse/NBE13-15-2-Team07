@@ -9,6 +9,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpMethod;
+import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -16,7 +17,7 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.savedrequest.NullRequestCache;
 
-// Spring Security 전체 규칙 : 경로별 접근 권한, 세션 및 CSRF 끄기, JWT 필터, 401·403 응답 담당 지정
+// Spring Security 전체 규칙 : 경로별 접근 권한, CORS, 세션 및 CSRF 끄기, JWT 필터, 401·403 응답 담당 지정
 // 체인 2개 : @Order(1) 카카오 로그인 / @Order(2) 나머지
 // 나눈 이유 : oauth2Login은 state를 세션에 저장해야 하는데 API 체인은 세션을 안 씀
 @Configuration
@@ -74,6 +75,8 @@ public class SecurityConfig {
 
         // http : 규칙을 쌓는 도구
         http
+                // CORS 처리 -> CorsConfig의 corsConfigurationSource 빈 사용
+                .cors(Customizer.withDefaults())
                 // 쓰지 않는 기본 기능 끄기
 
                 // 토큰을 헤더로 보내기 때문에 CSRF 대상이 아님
