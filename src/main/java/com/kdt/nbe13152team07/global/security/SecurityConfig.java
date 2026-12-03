@@ -113,6 +113,8 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         // Spring 오류 처리 경로 열어야 함 (막으면 원래 오류가 401로 바뀜)
                         .requestMatchers("/error").permitAll()
+                        // 정적 웹 페이지와 리소스 (GET만 공개)
+                        .requestMatchers(HttpMethod.GET, "/", "/*.html", "/css/**", "/js/**", "/images/**", "/favicon.ico").permitAll()
                         // 토큰 재발급(access가 만료된 상태에서 부르니 열어야 함)
                         .requestMatchers(HttpMethod.POST, "/api/auth/refresh", "/api/dev/login").permitAll()
                         // 방 만들기 선택지, 방 목록, 방 상세는 조회만 공개
