@@ -24,7 +24,7 @@ public class CorsConfig {
         // 허용할 프론트 주소
         config.setAllowedOrigins(allowedOrigins);
         // 우리 API가 쓰는 메서드 + OPTIONS
-        config.setAllowedMethods(List.of("GET", "POST", "PATCH", "DELETE", "OPTIONS"));
+        config.setAllowedMethods(List.of("GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"));
         // Bearer 토큰, JSON 본문
         config.setAllowedHeaders(List.of("Authorization", "Content-Type"));
         // refresh_token 쿠키 주고 받기 허용
