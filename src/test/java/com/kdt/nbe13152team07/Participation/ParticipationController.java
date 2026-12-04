@@ -399,10 +399,6 @@ class ParticipationControllerTest {
                         .andExpect(status().isNotFound());
             }
 
-            /*
-             * 주의: 실패할 수 있다. 숫자가 아닌 경로 변수는 MethodArgumentTypeMismatchException이고,
-             * GlobalExceptionHandler가 처리하지 않으면 500이 나간다. (Expense 테스트의 page=abc와 같은 원인)
-             */
             @Test
             @DisplayName("participationId가 숫자가 아니면 400")
             void notNumber() throws Exception {

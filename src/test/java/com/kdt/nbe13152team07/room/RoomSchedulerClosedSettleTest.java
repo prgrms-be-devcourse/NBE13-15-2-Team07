@@ -26,11 +26,6 @@ import static org.mockito.Mockito.times;
 
 /**
  * RoomScheduler 단위 테스트.
- * 스프링을 띄우지 않는다(@SpringBootTest, @WebMvcTest 없음).
- * 스케줄러는 "언제 실행되느냐(cron)"와 "실행되면 무엇을 부르느냐"로 나뉘는데,
- * cron 시각은 스프링이 책임지는 부분이라 여기서는 메서드를 직접 호출해서
- * "무엇을, 어떤 순서로, 실패하면 어떻게" 부르는지만 확인한다.
- * 실제 상태 변경(IN_PROGRESS → SETTLING → SETTLED)은 ResultService 테스트 몫이다.
  */
 @ExtendWith(MockitoExtension.class)
 class RoomSchedulerClosedSettleTest {
@@ -48,7 +43,7 @@ class RoomSchedulerClosedSettleTest {
 
     @BeforeEach
     void setUp() {
-        // 2026-12-02 00:01 KST로 시계를 고정 (Clock 빈을 쓰는 이유가 바로 이것)
+        // 2026-12-02 00:01 KST로 시계를 고정
         Clock fixedClock = Clock.fixed(
                 Instant.parse("2026-12-01T15:01:00Z"), ZoneId.of("Asia/Seoul"));
         scheduler = new RoomScheduler(roomService, resultService, roomRepository, fixedClock);
@@ -121,26 +116,18 @@ class RoomSchedulerClosedSettleTest {
             then(resultService).should(never()).settleRoom(anyLong());
         }
 
-        /*
-         * 지금 코드에서는 이 테스트가 실패한다.
-         * settleRooms에 try-catch가 없어서, 2번 방에서 예외가 나면 반복문이 멈추고 3번 방은 정산되지 않는다.
-         * 게다가 예외가 스케줄러 밖으로 던져진다. startRoomsAtMidnight처럼 방마다 try-catch로 감싸면 통과한다.
-         */
         @Test
         @DisplayName("한 방의 정산이 실패해도 나머지 방은 계속 정산하고, 예외를 밖으로 던지지 않는다")
         void oneFailureDoesNotStopOthers() {
             given(roomRepository.findIdsByStatus(RoomStatus.SETTLING)).willReturn(List.of(1L, 2L, 3L));
-            // 1, 3번은 정상 처리(아무것도 안 함), 2번만 예외.
-            // 2번만 스텁하면 Mockito 엄격 모드가 "1L로 불렸는데 2L만 준비돼 있다"며 실패하므로
-            // 먼저 모든 id에 대한 기본 동작을 정하고, 그 위에 2번만 덮어쓴다(나중 스텁이 우선).
             willDoNothing().given(resultService).settleRoom(anyLong());
             willThrow(new RuntimeException("DB 오류")).given(resultService).settleRoom(2L);
 
-            scheduler.settleRooms();   // 예외가 밖으로 나오면 여기서 테스트가 실패한다
+            scheduler.settleRooms();
 
             then(resultService).should().settleRoom(1L);
             then(resultService).should().settleRoom(2L);
-            then(resultService).should().settleRoom(3L);   // 2번이 실패해도 3번은 처리돼야 한다
+            then(resultService).should().settleRoom(3L);
         }
     }
 }
