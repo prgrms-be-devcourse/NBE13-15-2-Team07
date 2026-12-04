@@ -64,7 +64,7 @@ src/main/java/com/kdt/nbe13152team07/payment
 해제는 행을 지우지 않고 `status`를 `REVOKED`로 바꾸며, 다시 연결하면 같은 행을 `ACTIVE`로 되살립니다.
 회원 탈퇴는 soft delete라서 행이 지워지지 않습니다. 대신 탈퇴할 때 `UserService`가 연결을 해제(`REVOKED`)해서, 재가입한 뒤 같은 통장을 다시 연결할 수 있습니다.
 
-X1은 업종코드로 구한 카테고리 코드를 `category` 테이블에서 찾으므로, 해당 코드가 테이블에 있어야 합니다. 데이터는 서버가 시작될 때 `InitCategoryDataRunner`가 없는 코드만 넣습니다 (UTILITY, RENT, TELECOM, TRANSPORT, FOOD, CAFE, SHOPPING, LIVING). 코드가 없으면 X1은 404 `CATEGORY_NOT_FOUND`로 응답하고, mock-pay는 그 결제를 실패(`FAILED`)로 처리합니다.
+X1은 업종코드로 구한 카테고리 코드를 `category` 테이블에서 찾으므로, 해당 코드가 테이블에 있어야 합니다. 데이터는 서버가 시작될 때 `InitCategoryDataRunner`가 없는 코드만 넣습니다 (UTILITY, RENT, TELECOM, TRANSPORT, FOOD, CAFE, SHOPPING, LIVING, ETC). 코드가 없으면 X1은 404 `CATEGORY_NOT_FOUND`로 응답하고, mock-pay는 그 결제를 실패(`FAILED`)로 처리합니다.
 
 ## 3. API
 
@@ -93,7 +93,7 @@ X1 요청 본문: `transactionId`, `fintechUseNum`, `amount`(1~10,000,000), `mer
 | 상황 | 상태 | `result` / `code` |
 |:---|:---:|:---|
 | 정상 기록 | 200 | `RECORDED` (`excluded`는 방의 제외 카테고리 여부를 계산해서 반환, 저장하지 않음) |
-| 같은 `transactionId` 재수신 | 200 | `DUPLICATE` (첫 응답과 같은 내용) |
+| 같은 `transactionId` 재수신 | 200 | `DUPLICATE` (첫 응답과 같은 내용. 첫 요청이 아직 처리 중이면 `transactionId`·`result`만 채워짐) |
 | 연결되지 않은 통장 | 200 | `IGNORED_NOT_LINKED` |
 | 진행 중 챌린지 없음 / 방 기간 밖 결제 | 200 | `IGNORED_NO_ACTIVE_CHALLENGE` |
 | 결제 시각이 미래 | 400 | `VALIDATION_ERROR` |
@@ -169,7 +169,7 @@ X1 요청 본문: `transactionId`, `fintechUseNum`, `amount`(1~10,000,000), `mer
 ### 5.2 중복 수신 방지 (Redis)
 
 - 같은 결제가 다시 들어올 수 있습니다 (수동 재전송, 네트워크 중복 등). 같은 `transactionId`가 두 번 기록되지 않도록 Redis에 처리 상태를 남깁니다.
-- mock-pay는 X1을 재시도하지 않습니다. 응답이 5초 안에 오지 않으면 X2 망취소를 한 번 보내고, 이 경우 X2는 `NOT_RECORDED`로 응답합니다.
+- mock-pay는 X1을 재시도하지 않습니다. 응답이 5초 안에 오지 않으면 X2 망취소를 한 번 보냅니다. X1이 이미 기록됐으면 `CANCELED`, 기록되지 않았으면 `NOT_RECORDED`로 응답합니다.
 - 키: `payment:approve:{txId}`(X1), `payment:cancel:{txId}`(X2), TTL 10분
   - 승인과 취소는 같은 `transactionId`를 쓰므로 키 앞부분을 나눴습니다. 하나로 쓰면 승인 후 10분 동안 취소가 `DUPLICATE`로 막힙니다.
 - 흐름: `SET NX`로 `PROCESSING` 표시 → DB 처리 → 결과 JSON으로 덮어씀
