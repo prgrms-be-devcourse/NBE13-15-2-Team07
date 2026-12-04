@@ -6,3 +6,4 @@
 - [인증 · 회원 · 공통(global)](docs/README-auth.md)
 - [결제 연동(payment)](README_payment.md)
 - [방(room)](README_room.md)
+- [참여 · 지출 · 결과 · 보상](README_ParticipationAndReward.md)
