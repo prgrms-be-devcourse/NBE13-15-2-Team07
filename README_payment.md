@@ -61,7 +61,7 @@ src/main/java/com/kdt/nbe13152team07/payment
 | `uk_payment_link_fintech` | 같은 핀테크이용번호를 두 사용자가 연결할 수 없음 |
 | `fk_payment_link_user` | 사용자 행이 실제로 삭제되면 연결 정보도 삭제 (`ON DELETE CASCADE`) |
 
-해제는 행을 지우지 않고 `status`를 `REVOKED`로 바꾸며, 다시 연결하면 같은 행을 `ACTIVE`로 되살립니다.
+해제는 행을 지우지 않고 `status`를 `REVOKED`로 바꾸고 핀테크이용번호를 비우며(NULL), 다시 연결하면 같은 행을 `ACTIVE`로 되살립니다.
 회원 탈퇴는 soft delete라서 행이 지워지지 않습니다. 대신 탈퇴할 때 `UserService`가 연결을 해제(`REVOKED`)해서, 재가입한 뒤 같은 통장을 다시 연결할 수 있습니다.
 
 X1은 업종코드로 구한 카테고리 코드를 `category` 테이블에서 찾으므로, 해당 코드가 테이블에 있어야 합니다. 데이터는 서버가 시작될 때 `InitCategoryDataRunner`가 없는 코드만 넣습니다 (UTILITY, RENT, TELECOM, TRANSPORT, FOOD, CAFE, SHOPPING, LIVING, ETC). 코드가 없으면 X1은 404 `CATEGORY_NOT_FOUND`로 응답하고, mock-pay는 그 결제를 실패(`FAILED`)로 처리합니다.
@@ -130,7 +130,7 @@ X1 요청 본문: `transactionId`, `fintechUseNum`, `amount`(1~10,000,000), `mer
 | 테스트 | 종류 | 개수 | 확인 내용 |
 |:---|:---|:---:|:---|
 | `PaymentLinkServiceTest` | 단위 | 13 | L1~L3: 첫 연결, 409 `ALREADY_LINKED`·`FINTECH_NUM_IN_USE`, 해제 후 재연결 시 기존 행 재사용, 404 `PAYMENT_LINK_NOT_FOUND`, `isLinked` |
-| `PaymentLinkControllerTest` | 통합 | 7 | L1~L3 HTTP 흐름: 201 / 409 / 400(24자리 아님) / 200 / 204 후 404 / 해제 후 재연결 201 |
+| `PaymentLinkControllerTest` | 통합 | 8 | L1~L3 HTTP 흐름: 201 / 409 / 400(24자리 아님) / 200 / 204 후 404 / 해제 후 재연결 201 / 다른 사용자가 해제한 번호 연결 201 |
 | `PaymentReceiveServiceTest` | 단위 | 21 | X1·X2 분기 전체, 커밋 실패 시 Redis 결과 미저장, 시각 경계값 (4.2 참고) |
 | `PaymentReceiptStoreTest` | 단위 | 14 | Redis 키 분리(승인/취소), TTL 10분, 결과 저장·복원, Redis 장애 시 예외 없음 |
 | `ApiKeyAuthFilterTest` | 단위 | 7 | 올바른 키 통과, 헤더 없음·틀림·빈 값·앞부분만 일치 시 401, 외부 API가 아닌 주소는 필터 건너뜀 |
