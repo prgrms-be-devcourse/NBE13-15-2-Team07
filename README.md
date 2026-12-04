@@ -7,4 +7,4 @@
 - [결제 연동(payment)](README_payment.md)
 - [방(room)](README_room.md)
 - [참여 · 지출 · 결과 · 보상](README_ParticipationAndReward.md)
-- [모의 결제(MockPay)]([README_mockpay.md](https://github.com/prgrms-be-devcourse/NBE13-15-2-Team07/blob/MockPay/README_mockpay.md))
+- [모의 결제(MockPay)](https://github.com/prgrms-be-devcourse/NBE13-15-2-Team07/blob/MockPay/README_mockpay.md)
