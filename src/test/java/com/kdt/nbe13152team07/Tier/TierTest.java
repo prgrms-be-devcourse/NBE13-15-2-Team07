@@ -55,7 +55,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class TierTest {
 
     private static final long LOGIN_USER_ID = 1L;
-    private static final String URL = "/api/users/me/Tier";   // 컨트롤러 매핑을 소문자 "/tier"로 바꾼다는 전제
+    private static final String URL = "/api/users/me/Tier";
 
     @Autowired
     private MockMvc mockMvc;
@@ -63,7 +63,6 @@ class TierTest {
     @MockitoBean
     private UserService userService;
 
-    // 티어 조회에선 안 쓰지만 UserController 생성자가 요구하므로 빈이 있어야 한다
     @MockitoBean
     private RefreshTokenCookie refreshTokenCookie;
 

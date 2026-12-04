@@ -43,14 +43,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @WebMvcTest(
         controllers = CategoryController.class,
-        // 결제 API용 필터. 이 테스트엔 필요 없고, PaymentProperties 빈이 없어 컨텍스트가 실패하므로 제외
         excludeFilters = @ComponentScan.Filter(
                 type = FilterType.ASSIGNABLE_TYPE,
                 classes = ApiKeyAuthFilter.class
         )
 )
 @AutoConfigureMockMvc(addFilters = false)
-// 보안 자동 설정이 카카오 OAuth2 설정을 검사하므로 테스트용 가짜 값을 넣는다 (.env 없어도 동작)
+// 보안 자동 설정이 카카오 OAuth2 설정을 검사하므로 테스트용 가짜 값을 넣는다
 @TestPropertySource(properties = {
         "spring.security.oauth2.client.registration.kakao.client-id=test-client-id",
         "spring.security.oauth2.client.registration.kakao.client-secret=test-client-secret"
@@ -103,7 +102,6 @@ class CategoryCRUDTest {
         @Test
         @DisplayName("카테고리 목록을 리스트로 돌려준다")
         void success() throws Exception {
-            // given: 서비스가 이런 값을 돌려준다고 가정
             given(categoryService.findAll())
                     .willReturn(new CategoryListResponse(List.of(food(), transport())));
 
@@ -166,7 +164,7 @@ class CategoryCRUDTest {
         @Test
         @DisplayName("관리자가 추가하면 201 + Location 헤더")
         void success() throws Exception {
-            loginAs(Role.ADMIN);   // 필터 대신 로그인 사용자를 직접 올림
+            loginAs(Role.ADMIN);
             given(categoryService.create(eq(Role.ADMIN), any(CategoryCURequest.class)))
                     .willReturn(transport());
 
@@ -178,7 +176,6 @@ class CategoryCRUDTest {
                     .andExpect(jsonPath("$.categoryId").value(2))
                     .andExpect(jsonPath("$.code").value("TRANSPORT"));
 
-            // 컨트롤러가 로그인 사용자의 role을 서비스에 제대로 넘겼는지
             then(categoryService).should().create(eq(Role.ADMIN), any(CategoryCURequest.class));
         }
 
