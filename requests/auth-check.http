@@ -1,0 +1,280 @@
+### =====================================================================
+### 1번 파트(인증·회원) API 확인 요청
+### - IntelliJ HTTP Client로 위에서 아래로 순서대로 실행 (상단 Run All 가능)
+### - 백엔드를 local 프로필로 실행한 상태여야 함 (A4 개발용 로그인 사용)
+### - refresh 쿠키는 HTTP Client가 자동으로 저장했다가 /api/auth 요청에 실어 보냄
+### - 각 요청 아래 > {% %} 블록이 기대 결과를 자동으로 확인 (Services 창에 통과/실패 표시)
+### - U2 닉네임 수정은 마지막에 원래 닉네임으로 되돌림
+### - U6 회원 탈퇴는 되돌릴 수 없어 auth-withdraw.http에 따로 두었음
+### =====================================================================
+
+@baseUrl = http://127.0.0.1:8080
+# 테스트에 쓸 회원 (local DB에 있는 활성 회원)
+@userId = 1
+# 닉네임 중복 확인용 다른 회원
+@otherUserId = 2
+# 없는 회원 번호
+@missingUserId = 999999
+
+
+### ---------------------------------------------------------------------
+### 준비 : 다른 회원의 닉네임 저장 (E6 닉네임 중복에서 사용)
+### ---------------------------------------------------------------------
+
+### 준비-1. 다른 회원으로 개발용 로그인 -> 200
+POST {{baseUrl}}/api/dev/login
+Content-Type: application/json
+
+{ "userId": {{otherUserId}} }
+
+> {%
+    client.test("준비-1 200", () => client.assert(response.status === 200, "status=" + response.status));
+    client.global.set("otherToken", response.body.accessToken);
+%}
+
+### 준비-2. 다른 회원의 닉네임 조회 -> 200
+GET {{baseUrl}}/api/users/me
+Authorization: Bearer {{otherToken}}
+
+> {%
+    client.test("준비-2 200", () => client.assert(response.status === 200, "status=" + response.status));
+    client.global.set("otherNickname", response.body.nickname);
+%}
+
+
+### ---------------------------------------------------------------------
+### 정상 요청
+### ---------------------------------------------------------------------
+
+### A4. 개발용 로그인 -> 200, accessToken·expiresIn + refresh 쿠키
+POST {{baseUrl}}/api/dev/login
+Content-Type: application/json
+
+{ "userId": {{userId}} }
+
+> {%
+    client.test("A4 200 + 토큰", () => {
+        client.assert(response.status === 200, "status=" + response.status);
+        client.assert(typeof response.body.accessToken === "string", "accessToken 없음");
+        client.assert(response.body.expiresIn === 1800, "expiresIn=" + response.body.expiresIn);
+        client.assert(String(response.headers.valueOf("Set-Cookie")).includes("refresh_token="), "refresh 쿠키 없음");
+    });
+    client.global.set("accessToken", response.body.accessToken);
+%}
+
+### U1. 내 정보 조회 -> 200, userId·nickname·role·paymentLinked
+GET {{baseUrl}}/api/users/me
+Authorization: Bearer {{accessToken}}
+
+> {%
+    client.test("U1 200 + 본인 정보", () => {
+        client.assert(response.status === 200, "status=" + response.status);
+        client.assert(typeof response.body.userId === "number", "userId 없음");
+        client.assert(typeof response.body.nickname === "string", "nickname 없음");
+        client.assert(typeof response.body.paymentLinked === "boolean", "paymentLinked 없음");
+    });
+    client.global.set("originalNickname", response.body.nickname);
+%}
+
+### U2. 닉네임 수정 -> 200, 바뀐 nickname (앞뒤 공백은 제거되어 저장)
+PATCH {{baseUrl}}/api/users/me
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{ "nickname": "  확인용닉네임  " }
+
+> {%
+    client.test("U2 200 + 공백 제거", () => {
+        client.assert(response.status === 200, "status=" + response.status);
+        client.assert(response.body.nickname === "확인용닉네임", "nickname=" + response.body.nickname);
+    });
+%}
+
+### U3-1. 내 참여 목록 (진행 중) -> 200, Page 형식
+GET {{baseUrl}}/api/users/me/participations?status=ONGOING
+Authorization: Bearer {{accessToken}}
+
+> {%
+    client.test("U3-1 200 + Page", () => {
+        client.assert(response.status === 200, "status=" + response.status);
+        client.assert(Array.isArray(response.body.content), "content 없음");
+        client.assert(response.body.page === 0 && response.body.size === 20, "page/size 기본값 아님");
+        client.assert(typeof response.body.totalElements === "number", "totalElements 없음");
+    });
+%}
+
+### U3-2. 내 참여 목록 (종료, page·size 지정) -> 200, size 5
+GET {{baseUrl}}/api/users/me/participations?status=FINISHED&page=0&size=5
+Authorization: Bearer {{accessToken}}
+
+> {%
+    client.test("U3-2 200 + size 5", () => {
+        client.assert(response.status === 200, "status=" + response.status);
+        client.assert(response.body.size === 5, "size=" + response.body.size);
+    });
+%}
+
+### U3-3. size 최대값 제한 (size=100 -> 50으로 응답)
+GET {{baseUrl}}/api/users/me/participations?status=ONGOING&size=100
+Authorization: Bearer {{accessToken}}
+
+> {%
+    client.test("U3-3 size 50 제한", () => {
+        client.assert(response.status === 200, "status=" + response.status);
+        client.assert(response.body.size === 50, "size=" + response.body.size);
+    });
+%}
+
+### A2. access 재발급 (refresh 쿠키 자동 첨부) -> 200, 새 accessToken + 새 refresh 쿠키
+POST {{baseUrl}}/api/auth/refresh
+
+> {%
+    client.test("A2 200 + 새 토큰", () => {
+        client.assert(response.status === 200, "status=" + response.status);
+        client.assert(typeof response.body.accessToken === "string", "accessToken 없음");
+        client.assert(String(response.headers.valueOf("Set-Cookie")).includes("refresh_token="), "새 refresh 쿠키 없음");
+    });
+    client.global.set("accessToken", response.body.accessToken);
+%}
+
+### U1-2. 재발급받은 access로 내 정보 조회 -> 200
+GET {{baseUrl}}/api/users/me
+Authorization: Bearer {{accessToken}}
+
+> {%
+    client.test("U1-2 재발급 토큰 사용 200", () => client.assert(response.status === 200, "status=" + response.status));
+%}
+
+
+### ---------------------------------------------------------------------
+### 오류 요청
+### ---------------------------------------------------------------------
+
+### E1. 토큰 없이 내 정보 조회 -> 401 UNAUTHORIZED
+GET {{baseUrl}}/api/users/me
+
+> {%
+    client.test("E1 401 UNAUTHORIZED", () => {
+        client.assert(response.status === 401, "status=" + response.status);
+        client.assert(response.body.code === "UNAUTHORIZED", "code=" + response.body.code);
+    });
+%}
+
+### E2. 위조 토큰으로 내 정보 조회 -> 401 UNAUTHORIZED
+GET {{baseUrl}}/api/users/me
+Authorization: Bearer invalid.token.value
+
+> {%
+    client.test("E2 401 UNAUTHORIZED", () => {
+        client.assert(response.status === 401, "status=" + response.status);
+        client.assert(response.body.code === "UNAUTHORIZED", "code=" + response.body.code);
+    });
+%}
+
+### E3. 없는 회원으로 개발용 로그인 -> 404 USER_NOT_FOUND
+POST {{baseUrl}}/api/dev/login
+Content-Type: application/json
+
+{ "userId": {{missingUserId}} }
+
+> {%
+    client.test("E3 404 USER_NOT_FOUND", () => {
+        client.assert(response.status === 404, "status=" + response.status);
+        client.assert(response.body.code === "USER_NOT_FOUND", "code=" + response.body.code);
+    });
+%}
+
+### E4. 개발용 로그인 userId 누락 -> 400 VALIDATION_ERROR, fieldErrors.userId
+POST {{baseUrl}}/api/dev/login
+Content-Type: application/json
+
+{ }
+
+> {%
+    client.test("E4 400 fieldErrors.userId", () => {
+        client.assert(response.status === 400, "status=" + response.status);
+        client.assert(response.body.code === "VALIDATION_ERROR", "code=" + response.body.code);
+        client.assert(response.body.fieldErrors.userId !== undefined, "fieldErrors.userId 없음");
+    });
+%}
+
+### E5. 닉네임 1자 (2~10자 위반) -> 400 VALIDATION_ERROR, fieldErrors.nickname
+PATCH {{baseUrl}}/api/users/me
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{ "nickname": "가" }
+
+> {%
+    client.test("E5 400 fieldErrors.nickname", () => {
+        client.assert(response.status === 400, "status=" + response.status);
+        client.assert(response.body.code === "VALIDATION_ERROR", "code=" + response.body.code);
+        client.assert(response.body.fieldErrors.nickname !== undefined, "fieldErrors.nickname 없음");
+    });
+%}
+
+### E6. 다른 회원이 쓰는 닉네임으로 수정 -> 409 NICKNAME_DUPLICATED
+PATCH {{baseUrl}}/api/users/me
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{ "nickname": "{{otherNickname}}" }
+
+> {%
+    client.test("E6 409 NICKNAME_DUPLICATED", () => {
+        client.assert(response.status === 409, "status=" + response.status);
+        client.assert(response.body.code === "NICKNAME_DUPLICATED", "code=" + response.body.code);
+    });
+%}
+
+### E7. 참여 목록 status 값 오류 -> 400 VALIDATION_ERROR, fieldErrors.status
+GET {{baseUrl}}/api/users/me/participations?status=WRONG
+Authorization: Bearer {{accessToken}}
+
+> {%
+    client.test("E7 400 fieldErrors.status", () => {
+        client.assert(response.status === 400, "status=" + response.status);
+        client.assert(response.body.code === "VALIDATION_ERROR", "code=" + response.body.code);
+        client.assert(response.body.fieldErrors.status !== undefined, "fieldErrors.status 없음");
+    });
+%}
+
+
+### ---------------------------------------------------------------------
+### 정리 : 닉네임 원래대로 + 로그아웃
+### ---------------------------------------------------------------------
+
+### 정리-1. U2로 원래 닉네임 복구 -> 200
+PATCH {{baseUrl}}/api/users/me
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{ "nickname": "{{originalNickname}}" }
+
+> {%
+    client.test("정리-1 닉네임 복구", () => {
+        client.assert(response.status === 200, "status=" + response.status);
+        client.assert(response.body.nickname === client.global.get("originalNickname"), "nickname=" + response.body.nickname);
+    });
+%}
+
+### A3. 로그아웃 -> 204 + refresh 쿠키 삭제 (Max-Age=0)
+POST {{baseUrl}}/api/auth/logout
+Authorization: Bearer {{accessToken}}
+
+> {%
+    client.test("A3 204 + 쿠키 삭제", () => {
+        client.assert(response.status === 204, "status=" + response.status);
+        client.assert(String(response.headers.valueOf("Set-Cookie")).includes("Max-Age=0"), "쿠키 삭제 헤더 없음");
+    });
+%}
+
+### E8. 로그아웃 후 재발급 -> 401 UNAUTHORIZED
+POST {{baseUrl}}/api/auth/refresh
+
+> {%
+    client.test("E8 401 UNAUTHORIZED", () => {
+        client.assert(response.status === 401, "status=" + response.status);
+        client.assert(response.body.code === "UNAUTHORIZED", "code=" + response.body.code);
+    });
+%}

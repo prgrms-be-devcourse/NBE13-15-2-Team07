@@ -1,0 +1,59 @@
+### =====================================================================
+### 1번 파트 U6 회원 탈퇴 확인 요청 (되돌릴 수 없음)
+### 백엔드를 local 프로필로 실행한 상태에서 위에서 아래로 실행 (Run All 가능)
+### 먼저 탈퇴시킬 테스트 회원을 DB에 넣습니다. (id는 @withdrawUserId와 같게)
+###   INSERT INTO users (id, kakao_id, nickname, role)
+###   VALUES (9001, 'withdraw-test-9001', '탈퇴테스트', 'USER');
+### 실행 후 이 회원은 deleted_at 기록, kakao_id NULL 상태로 남습니다.
+### 다시 확인하려면 @withdrawUserId와 INSERT의 id·kakao_id·nickname을 바꿔 새 회원을 넣습니다.
+### =====================================================================
+
+@baseUrl = http://127.0.0.1:8080
+# 탈퇴시킬 테스트 회원 (위 INSERT의 id와 같게)
+@withdrawUserId = 9001
+
+### U6-1. 탈퇴할 회원으로 개발용 로그인 -> 200
+POST {{baseUrl}}/api/dev/login
+Content-Type: application/json
+
+{ "userId": {{withdrawUserId}} }
+
+> {%
+    client.test("U6-1 200", () => client.assert(response.status === 200, "status=" + response.status));
+    client.global.set("withdrawToken", response.body.accessToken);
+%}
+
+### U6. 회원 탈퇴 -> 204 + refresh 쿠키 삭제
+DELETE {{baseUrl}}/api/users/me
+Authorization: Bearer {{withdrawToken}}
+
+> {%
+    client.test("U6 204 + 쿠키 삭제", () => {
+        client.assert(response.status === 204, "status=" + response.status);
+        client.assert(String(response.headers.valueOf("Set-Cookie")).includes("Max-Age=0"), "쿠키 삭제 헤더 없음");
+    });
+%}
+
+### U6-2. 탈퇴 직후 남은 access로 내 정보 조회 -> 401 USER_WITHDRAWN
+GET {{baseUrl}}/api/users/me
+Authorization: Bearer {{withdrawToken}}
+
+> {%
+    client.test("U6-2 401 USER_WITHDRAWN", () => {
+        client.assert(response.status === 401, "status=" + response.status);
+        client.assert(response.body.code === "USER_WITHDRAWN", "code=" + response.body.code);
+    });
+%}
+
+### U6-3. 탈퇴한 회원으로 개발용 로그인 -> 404 USER_NOT_FOUND
+POST {{baseUrl}}/api/dev/login
+Content-Type: application/json
+
+{ "userId": {{withdrawUserId}} }
+
+> {%
+    client.test("U6-3 404 USER_NOT_FOUND", () => {
+        client.assert(response.status === 404, "status=" + response.status);
+        client.assert(response.body.code === "USER_NOT_FOUND", "code=" + response.body.code);
+    });
+%}
