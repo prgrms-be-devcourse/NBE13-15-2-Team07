@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>로그인 · 절약 챌린지</title>
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <header id="app-header"></header>
+  <main class="container" style="display:flex;justify-content:center;padding:64px 24px">
+    <div style="width:100%;max-width:440px;display:flex;flex-direction:column;gap:16px">
+      <section class="card" style="align-items:center;text-align:center;padding:40px 32px;gap:20px">
+        <img src="/images/mascot.png" alt="" width="72" height="72" style="image-rendering:pixelated">
+        <div style="display:flex;flex-direction:column;gap:8px">
+          <h1 style="font-size:26px">로그인</h1>
+          <p class="muted">카카오 계정으로 바로 시작해요.<br>첫 로그인이면 자동으로 가입돼요.</p>
+        </div>
+        <!-- A1: Spring Security가 카카오 로그인 화면으로 보낸다 -->
+        <a class="btn btn-kakao btn-block" href="/oauth2/authorization/kakao" style="height:54px">
+          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4C7 4 3 7.1 3 11c0 2.5 1.7 4.7 4.2 5.9L6.4 20l3.6-2.4c.6.1 1.3.1 2 .1 5 0 9-3.1 9-7s-4-6.7-9-6.7z" fill="#191600"/></svg>
+          카카오로 로그인
+        </a>
+        <p id="login-error" class="notice notice-danger hidden" role="alert" style="width:100%;text-align:left"></p>
+        <a href="/rooms.html" class="small muted">로그인 없이 공개 챌린지 둘러보기</a>
+      </section>
+
+      <!-- A4: local 프로필에서만 열리는 개발용 로그인 -->
+      <details class="card" style="gap:12px">
+        <summary style="cursor:pointer;font-weight:700">개발용 로그인 (local 전용)</summary>
+        <form id="dev-form" class="field" novalidate>
+          <label for="dev-user">유저 ID</label>
+          <div style="display:flex;gap:8px">
+            <input id="dev-user" name="userId" class="input" type="number" min="1" value="1" required>
+            <button class="btn btn-ghost" type="submit">토큰 받기</button>
+          </div>
+          <span class="hint">POST /api/dev/login · 운영 환경에서는 404가 나요.</span>
+        </form>
+      </details>
+    </div>
+  </main>
+
+  <script type="module">
+    import { api, setToken, goAfterLogin } from '/js/api.js';
+    import { mountHeader, toastError, param } from '/js/ui.js';
+    mountHeader(null);
+
+    const next = param('next');
+    // 카카오를 다녀오면 쿼리가 사라지므로, 돌아올 곳을 잠시 저장해 둔다 (auth-callback.html에서 사용)
+    if (next) sessionStorage.setItem('loginNext', next);
+    const error = param('error');
+    if (error) {
+      const el = document.getElementById('login-error');
+      el.textContent = error === 'withdrawn'
+        ? '탈퇴한 계정이에요. 같은 카카오 계정으로 다시 가입하는 방법은 아직 정해지지 않았어요.'
+        : '카카오 로그인이 완료되지 않았어요. 다시 시도해 주세요.';
+      el.classList.remove('hidden');
+    }
+
+    document.getElementById('dev-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const userId = Number(document.getElementById('dev-user').value);
+      if (!userId || userId < 1) return;
+      try {
+        const res = await api('/api/dev/login', { method: 'POST', body: { userId }, login: false });
+        setToken(res.accessToken);
+        goAfterLogin(next);
+      } catch (err) {
+        toastError(err);
+      }
+    });
+  </script>
+</body>
+</html>

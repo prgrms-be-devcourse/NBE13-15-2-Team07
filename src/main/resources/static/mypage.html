@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>마이페이지 · 절약 챌린지</title>
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <header id="app-header"></header>
+  <main class="container page">
+    <h1 style="font-size:30px">마이페이지</h1>
+    <div class="two-col">
+      <aside class="side-col">
+        <section class="card" id="profile-card">
+          <p class="loading">불러오고 있어요…</p>
+        </section>
+        <section class="card" id="tier-card" aria-label="내 티어">
+          <p class="loading">불러오고 있어요…</p>
+        </section>
+        <section class="card" id="link-card"></section>
+        <section class="card" style="border-style:dashed;gap:8px">
+          <button type="button" class="link-btn" id="withdraw-btn" style="align-self:flex-start">회원 탈퇴</button>
+          <span class="small muted">카카오 연결만 끊기고 기록은 남아요. 진행 중인 방은 포기, 시작 전 방은 참여 취소로 처리돼요.</span>
+        </section>
+      </aside>
+
+      <section class="card main-col">
+        <h2 style="font-size:18px">내 챌린지</h2>
+        <div role="tablist" aria-label="챌린지 상태" style="display:flex;gap:4px;border-bottom:1px solid var(--line)">
+          <button role="tab" type="button" class="tab" data-status="ONGOING" aria-selected="true">진행 중</button>
+          <button role="tab" type="button" class="tab" data-status="FINISHED" aria-selected="false">종료</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>방</th><th>기간</th><th>상태</th><th>순위</th><th class="num">아낀 금액</th></tr></thead>
+            <tbody id="part-rows"></tbody>
+          </table>
+        </div>
+        <p id="part-empty" class="muted hidden" style="text-align:center;padding:24px 0"></p>
+        <nav class="chips" id="pager" aria-label="목록 페이지" style="justify-content:center"></nav>
+      </section>
+    </div>
+  </main>
+  <style>
+    .tab { padding: 10px 14px; border: 0; border-bottom: 2px solid transparent; background: none; font: inherit; color: var(--muted); cursor: pointer; min-height: 44px; }
+    .tab[aria-selected="true"] { color: var(--ink); font-weight: 700; border-bottom-color: var(--ink); }
+  </style>
+  <script type="module" src="/js/pages/mypage.js"></script>
+</body>
+</html>
