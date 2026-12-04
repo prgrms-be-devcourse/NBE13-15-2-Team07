@@ -20,10 +20,12 @@ src/main/java/com/kdt/nbe13152team07/payment
 │   ├── PaymentLinkController        # L1~L3 통장 연결·조회·해제 (로그인 사용자)
 │   └── ExternalPaymentController    # X1 결제 승인 수신, X2 결제 취소 수신 (mock-pay 전용)
 ├── service
-│   ├── PaymentLinkService           # 1인 1계좌, 재연결, 해제 처리
+│   ├── PaymentLinkService           # 1인 1계좌, 재연결, 해제 처리 (L1은 mock-pay에 통장이 있는지 먼저 확인)
 │   ├── PaymentReceiveService        # X1·X2 입구: 미래 시각 검사 + Redis 중복 방지 (트랜잭션 없음)
 │   ├── PaymentRecordService         # X1·X2 DB 작업 (@Transactional): 통장→사용자→참여→카테고리→지출
 │   └── CategoryClassifier           # 업종코드(MCC) → 카테고리
+├── client
+│   └── MockPayAccountClient         # L1: mock-pay 통장 조회(GET /mock-pay/accounts/{번호})로 실제 있는 통장인지 확인
 ├── repository
 │   ├── PaymentLinkRepository
 │   └── PaymentReceiptStore          # Redis 처리 결과 저장소 (payment:approve:/cancel:{txId}, TTL 10분)
@@ -41,14 +43,15 @@ src/main/java/com/kdt/nbe13152team07/payment
 | 변수 | 설명 | 예시 값 |
 |:---|:---|:---|
 | `PAYMENT_API_KEY` | mock-pay가 X1·X2 호출 시 `X-API-KEY` 헤더로 보내는 키. mock-pay 쪽 설정과 같아야 함 | `your_payment_api_key` |
+| `MOCK_PAY_BASE_URL` | L1에서 통장이 있는지 물어볼 mock-pay 주소 (선택, 기본값 `http://127.0.0.1:8081`) | `http://127.0.0.1:8081` |
 
-- `application.yaml`의 `payment.api-key`가 이 값을 읽습니다.
+- `application.yaml`의 `payment.api-key`, `payment.mock-pay.base-url`이 이 값을 읽습니다.
 - 값이 비어 있으면 서버가 시작될 때 바로 실패합니다. (`PaymentProperties`의 `@NotBlank`, 빈 키로 운영되는 것 방지)
 
 ### 2.2 Redis
 
 - X1·X2 중복 수신 방지에 Redis를 사용합니다. (`REDIS_HOST`·`REDIS_PORT`, 기본값 `127.0.0.1:6379`)
-- Redis가 꺼져 있어도 결제 수신은 멈추지 않습니다. 중복 확인을 건너뛰고 DB의 `uk_expense_payment_tx_id` UNIQUE 제약이 최종으로 막습니다. (5.3 참고)
+- Redis가 꺼져 있어도 결제 수신은 멈추지 않습니다. 중복 확인을 건너뛰고 DB의 `uk_expense_payment_tx_id` UNIQUE 제약이 최종으로 막습니다. (5.4 참고)
 - Redis 대기 시간은 명령·연결 모두 1초입니다. Redis가 응답하지 않아도 결제 수신이 오래 멈추지 않게 하기 위해서입니다. (`application.yaml`의 `spring.data.redis.timeout`·`connect-timeout`)
 
 ### 2.3 테이블
@@ -63,6 +66,7 @@ src/main/java/com/kdt/nbe13152team07/payment
 
 해제는 행을 지우지 않고 `status`를 `REVOKED`로 바꾸고 핀테크이용번호를 비우며(NULL), 다시 연결하면 같은 행을 `ACTIVE`로 되살립니다.
 회원 탈퇴는 soft delete라서 행이 지워지지 않습니다. 대신 탈퇴할 때 `UserService`가 연결을 해제(`REVOKED`)해서, 재가입한 뒤 같은 통장을 다시 연결할 수 있습니다.
+진행 중인 챌린지가 있을 때 해제하면 그 참여에 `ranking_excluded`를 표시합니다. 다시 연결해도 표시는 남아, 그 챌린지 순위·보상에서 제외됩니다.
 
 X1은 업종코드로 구한 카테고리 코드를 `category` 테이블에서 찾으므로, 해당 코드가 테이블에 있어야 합니다. 데이터는 서버가 시작될 때 `InitCategoryDataRunner`가 없는 코드만 넣습니다 (UTILITY, RENT, TELECOM, TRANSPORT, FOOD, CAFE, SHOPPING, LIVING, ETC). 코드가 없으면 X1은 404 `CATEGORY_NOT_FOUND`로 응답하고, mock-pay는 그 결제를 실패(`FAILED`)로 처리합니다.
 
@@ -72,9 +76,9 @@ X1은 업종코드로 구한 카테고리 코드를 `category` 테이블에서 �
 
 | 번호 | 메서드 · 경로 | 정상 응답 | 오류 |
 |:---:|:---|:---|:---|
-| L1 | `POST /api/payment-links` | 201, 연결 정보 | 400 `VALIDATION_ERROR` (숫자 24자리 아님)<br>409 `ALREADY_LINKED` (이미 연결된 통장 있음)<br>409 `FINTECH_NUM_IN_USE` (다른 사용자가 연결한 번호) |
+| L1 | `POST /api/payment-links` | 201, 연결 정보 | 400 `VALIDATION_ERROR` (숫자 24자리 아님)<br>404 `FINTECH_ACCOUNT_NOT_FOUND` (mock-pay에 없는 통장 번호)<br>409 `ALREADY_LINKED` (이미 연결된 통장 있음)<br>409 `FINTECH_NUM_IN_USE` (다른 사용자가 연결한 번호)<br>503 `PAYMENT_PROVIDER_UNAVAILABLE` (mock-pay에 연결할 수 없어 확인 못 함) |
 | L2 | `GET /api/payment-links/me` | 200, 연결 정보 | 404 `PAYMENT_LINK_NOT_FOUND` |
-| L3 | `DELETE /api/payment-links/me` | 204 | 404 `PAYMENT_LINK_NOT_FOUND` |
+| L3 | `DELETE /api/payment-links/me` | 204 (진행 중 챌린지가 있으면 순위 제외 표시) | 404 `PAYMENT_LINK_NOT_FOUND` |
 
 요청 본문(L1): `{"fintechUseNum": "123456789012345678901234"}`<br>
 응답: `linkId`, `fintechUseNum`, `status`, `linkedAt`
@@ -125,12 +129,16 @@ X1 요청 본문: `transactionId`, `fintechUseNum`, `amount`(1~10,000,000), `mer
 ```
 
 - 단위 테스트(Mockito)는 DB·Redis 없이 실행됩니다.
-- `ExternalPaymentIntegrationTest`, `PaymentLinkControllerTest`는 `@SpringBootTest`로 로컬 MySQL·Redis를 사용합니다. DB는 테스트마다 롤백되고, Redis는 테스트가 쓴 키를 지웁니다.
+- `ExternalPaymentIntegrationTest`, `PaymentLinkControllerTest`, `PaymentLinkConnectionTest`, `PaymentLinkRaceTest`는 `@SpringBootTest`로 로컬 MySQL·Redis를 사용합니다. `ExternalPaymentIntegrationTest`, `PaymentLinkControllerTest`는 DB를 테스트마다 롤백하고, Redis는 테스트가 쓴 키를 지웁니다. `PaymentLinkConnectionTest`, `PaymentLinkRaceTest`는 실제 커밋이 필요해 롤백하지 않고 테스트가 만든 행을 직접 지웁니다.
+- mock-pay 통장 조회는 테스트 안에서 띄우는 가짜 HTTP 서버(`HttpServer`)로 대신하므로, 실제 mock-pay 없이 실행됩니다.
 
 | 테스트 | 종류 | 개수 | 확인 내용 |
 |:---|:---|:---:|:---|
-| `PaymentLinkServiceTest` | 단위 | 13 | L1~L3: 첫 연결, 409 `ALREADY_LINKED`·`FINTECH_NUM_IN_USE`, 해제 후 재연결 시 기존 행 재사용, 404 `PAYMENT_LINK_NOT_FOUND`, `isLinked` |
-| `PaymentLinkControllerTest` | 통합 | 8 | L1~L3 HTTP 흐름: 201 / 409 / 400(24자리 아님) / 200 / 204 후 404 / 해제 후 재연결 201 / 다른 사용자가 해제한 번호 연결 201 |
+| `PaymentLinkServiceTest` | 단위 | 22 | L1~L3: 첫 연결, 409 `ALREADY_LINKED`·`FINTECH_NUM_IN_USE`, mock-pay에 없는 번호 404·확인 불가 503, 저장 중 UNIQUE 위반을 409로 변환, 해제 후 재연결 시 기존 행 재사용, 404 `PAYMENT_LINK_NOT_FOUND`, `isLinked` |
+| `PaymentLinkControllerTest` | 통합 | 10 | L1~L3 HTTP 흐름: 201 / 409 / 404(mock-pay에 없는 번호) / 503(확인 불가) / 400(24자리 아님) / 200 / 204 후 404 / 해제 후 재연결 201 / 다른 사용자가 해제한 번호 연결 201 |
+| `MockPayAccountClientTest` | 단위 | 5 | mock-pay 응답 200 → 있음, 404 → 없음, 5xx·연결 실패 → 503, 통장 조회 경로 |
+| `PaymentLinkConnectionTest` | 통합 | 1 | L1이 mock-pay 응답을 기다리는 동안 DB 커넥션을 잡고 있지 않음 |
+| `PaymentLinkRaceTest` | 통합 | 2 (각 5회 반복) | 동시 L1 요청: 같은 번호를 두 사용자가 → 1명만 성공, 나머지 409 `FINTECH_NUM_IN_USE` / 같은 사용자가 두 번 → 1번만 성공, 나머지 409 `ALREADY_LINKED` |
 | `PaymentReceiveServiceTest` | 단위 | 21 | X1·X2 분기 전체, 커밋 실패 시 Redis 결과 미저장, 시각 경계값 (4.2 참고) |
 | `PaymentReceiptStoreTest` | 단위 | 15 | Redis 키 분리(승인/취소), TTL 10분, 결과 저장·복원, Redis 장애 시 예외 없음 |
 | `ApiKeyAuthFilterTest` | 단위 | 7 | 올바른 키 통과, 헤더 없음·틀림·빈 값·앞부분만 일치 시 401, 외부 API가 아닌 주소는 필터 건너뜀 |
@@ -166,7 +174,16 @@ X1 요청 본문: `transactionId`, `fintechUseNum`, `amount`(1~10,000,000), `mer
 | X2 | 결제 취소 수신 | ✅ |
 | F27 | 서버 간 인증 (`X-API-KEY`) | ✅ |
 
-### 5.2 중복 수신 방지 (Redis)
+### 5.2 통장 연결(L1): mock-pay 확인과 동시 요청
+
+- 연결 전에 mock-pay 통장 조회(`GET /mock-pay/accounts/{번호}`)로 실제 있는 통장인지 확인합니다. 없으면 404 `FINTECH_ACCOUNT_NOT_FOUND`, 연결 실패·타임아웃(연결 2초, 응답 3초)·5xx면 503 `PAYMENT_PROVIDER_UNAVAILABLE`입니다.
+- mock-pay를 기다리는 동안 DB 커넥션을 잡지 않도록 L1을 세 단계로 나눴습니다. 그래서 `link()`에는 `@Transactional`을 붙이지 않습니다.
+  1. 빠른 검사 (DB 조회만): 이미 연결됨·다른 사람 번호면 mock-pay를 부르지 않고 409
+  2. mock-pay 확인 (트랜잭션 밖)
+  3. 쓰기 트랜잭션 (`TransactionOperations`): 2를 기다리는 사이 상태가 바뀌었을 수 있어 검사를 다시 하고 저장
+- 동시에 들어온 요청이 3의 재검사를 함께 통과하면 DB UNIQUE 제약(`uk_payment_link_user`, `uk_payment_link_fintech`)에 걸립니다. 이때 500 대신 먼저 커밋된 쪽 상태를 다시 보고 409 `ALREADY_LINKED`·`FINTECH_NUM_IN_USE`로 응답합니다.
+
+### 5.3 중복 수신 방지 (Redis)
 
 - 같은 결제가 다시 들어올 수 있습니다 (수동 재전송, 네트워크 중복 등). 같은 `transactionId`가 두 번 기록되지 않도록 Redis에 처리 상태를 남깁니다.
 - mock-pay는 X1을 재시도하지 않습니다. 응답이 5초 안에 오지 않으면 X2 망취소를 한 번 보냅니다. X1이 이미 기록됐으면 `CANCELED`, 기록되지 않았으면 `NOT_RECORDED`로 응답합니다.
@@ -177,7 +194,7 @@ X1 요청 본문: `transactionId`, `fintechUseNum`, `amount`(1~10,000,000), `mer
   - 처리 도중 실패하면 표시를 지워, 같은 결제를 다시 보냈을 때 처리되게 함
 - 미래 시각 검사는 Redis 표시 **전에** 합니다. 먼저 표시하면 수정해서 다시 보낸 요청도 10분 동안 `DUPLICATE`로 막히기 때문입니다.
 
-### 5.3 DB 커밋 이후 Redis 기록 · Redis 장애 대응
+### 5.4 DB 커밋 이후 Redis 기록 · Redis 장애 대응
 
 - 문제: 처음에는 한 트랜잭션 안에서 Redis에 결과를 먼저 쓰고 DB를 커밋했습니다. 커밋이 실패하면 DB는 롤백됐는데 Redis에는 `RECORDED`가 남아, 같은 결제를 다시 보내도 `DUPLICATE`로 막혔습니다.
 - 해결: `PaymentReceiveService`(트랜잭션 없음, Redis)와 `PaymentRecordService`(`@Transactional`, DB)로 클래스를 나눴습니다. `recordService` 호출이 끝난 시점이 커밋 완료 시점이므로, 그 뒤에만 Redis에 결과를 씁니다.
@@ -187,7 +204,7 @@ X1 요청 본문: `transactionId`, `fintechUseNum`, `amount`(1~10,000,000), `mer
   - 결과 저장에 실패해도 DB는 이미 커밋됐으므로 응답은 정상으로 나갑니다.
   - Redis 명령·연결 대기 시간을 1초로 줄였습니다 (`spring.data.redis.timeout`, `connect-timeout`). 기본값(명령 60초, 연결 10초)이면 Redis 장애 때 X1 응답이 mock-pay의 응답 대기 시간(5초)을 넘겨, 타임아웃으로 결제가 실패하고 망취소가 일어나기 때문입니다.
 
-### 5.4 서버 간 인증 (F27)
+### 5.5 서버 간 인증 (F27)
 
 - `/api/external/**` 요청만 검사하고, 사용자 API는 기존 JWT 필터가 담당합니다.
 - 키가 맞으면 `ROLE_PAYMENT_SERVER` 권한으로 인증하고, `SecurityConfig`에서 `hasRole("PAYMENT_SERVER")`로 제한합니다.
@@ -195,13 +212,13 @@ X1 요청 본문: `transactionId`, `fintechUseNum`, `amount`(1~10,000,000), `mer
 - 필터는 컨트롤러 밖이라 전역 예외 핸들러가 잡지 못하므로, 401 `INVALID_API_KEY` 오류 응답을 필터에서 직접 작성합니다.
 - `@Component` 필터가 일반 서블릿 필터로 한 번 더 등록되지 않도록 `PaymentConfig`에서 자동 등록을 껐습니다.
 
-### 5.5 협업 내용
+### 5.6 협업 내용
 
 | 상대 파트 | 내용 |
 |:---|:---|
-| 모의 결제 서버(mock-pay) | X1·X2 요청 형식 맞춤: 결제 시각 필드 `paidAt`(`+09:00` 포함 `OffsetDateTime`), X2 경로 `/{transactionId}/cancel` |
+| 모의 결제 서버(mock-pay) | X1·X2 요청 형식 맞춤: 결제 시각 필드 `paidAt`(`+09:00` 포함 `OffsetDateTime`), X2 경로 `/{transactionId}/cancel`<br>L1에서 mock-pay 통장 조회(M8)로 실제 있는 통장인지 확인 (`MockPayAccountClient`) |
 | 지출 집계 | 지출 저장은 `ExpenseService.recordPayment`, 취소는 `ExpenseService.cancelByPaymentTx`에 요청. 제외 카테고리는 지출에 저장하지 않고 집계에서 계산하기로 결정 |
 | 카테고리 | `CategoryClassifier`가 MCC로 구한 코드를 `category` 테이블에서 조회 (데이터는 `InitCategoryDataRunner`가 서버 시작 시 넣음) |
 | 방·참여 | 통장 연결 여부 `PaymentLinkService.isLinked` 제공 → `RoomService`가 방 생성·참여 시 확인 (연결 안 됨 409 `PAYMENT_LINK_REQUIRED`) |
-| 챌린지 결과 | `ResultService`가 정산 시 `isLinked`로 확인해, 통장을 해제한 참여자는 랭킹에서 제외 (`ExcludedReason.UNLINKED`) |
+| 챌린지 결과 | L3 해제 시 `ParticipationService.markRankingExcludedIfInProgress`로 진행 중 참여에 순위 제외 표시. `ResultService`가 정산 시 이 표시나 `isLinked`로 확인해 랭킹에서 제외 (`ExcludedReason.UNLINKED`) |
 | 회원 | `UserService`가 회원 탈퇴 시 `isLinked` 확인 후 `unlink`로 연결 해제 |
