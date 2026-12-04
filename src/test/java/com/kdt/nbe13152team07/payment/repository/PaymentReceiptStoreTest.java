@@ -190,6 +190,15 @@ class PaymentReceiptStoreTest {
         }
 
         @Test
+        void findResult는_예외_없이_빈_값() {
+            // 중복 요청을 처리하다 Redis가 끊겨도 500이 아니라 내용 없는 DUPLICATE로 응답되게
+            given(redisTemplate.opsForValue()).willReturn(valueOps);
+            given(valueOps.get(APPROVE_KEY)).willThrow(down);
+
+            assertThat(store.findResult(Type.APPROVE, TX)).isEmpty();
+        }
+
+        @Test
         void release는_예외를_던지지_않는다() {
             // 원래 처리 실패 예외를 Redis 예외가 가리면 안 됨
             given(redisTemplate.delete(APPROVE_KEY)).willThrow(down);

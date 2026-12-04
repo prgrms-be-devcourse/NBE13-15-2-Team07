@@ -21,7 +21,7 @@ public record PaymentReceiptResponse(
         );
     }
 
-    //서비스에서 마저 작성해야 함
+    // 기록하지 않고 끝난 결과 (IGNORED_*, NOT_RECORDED, DUPLICATE): 지출 정보 없이 result만
     public static PaymentReceiptResponse ignored(String transactionId, ReceiptResult result) {
         return new PaymentReceiptResponse(
                 transactionId, result, null, null, null

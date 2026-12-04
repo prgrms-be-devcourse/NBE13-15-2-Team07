@@ -332,6 +332,7 @@ class PaymentLinkServiceTest {
             service.unlink(USER_ID);
 
             assertThat(active.getStatus()).isEqualTo(PaymentLinkStatus.REVOKED);
+            assertThat(active.getFintechUseNum()).isNull();   // 번호를 비워야 다른 계정이 같은 번호를 연결 가능
             verify(paymentLinkRepository, never()).delete(any());
         }
 

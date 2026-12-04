@@ -73,7 +73,14 @@ public class PaymentReceiptStore {
 
     // 저장된 결과 꺼내기. 키가 없거나 아직 처리 중이면 비어 있음
     public Optional<PaymentReceiptResponse> findResult(Type type, String transactionId) {
-        String result = redisTemplate.opsForValue().get(key(type, transactionId));
+        String result;
+        try {
+            result = redisTemplate.opsForValue().get(key(type, transactionId));
+        } catch (DataAccessException e) {   // [추가]
+            // 중복은 이미 확인됨(tryStart false) → 500 대신 내용 없는 DUPLICATE로 응답되게 빈 값
+            log.warn("Redis 결과 조회 실패, 내용 없는 DUPLICATE로 응답: {}", key(type, transactionId), e);
+            return Optional.empty();
+        }
         if (result == null || result.equals(PROCESSING)) {
             return Optional.empty();
         }

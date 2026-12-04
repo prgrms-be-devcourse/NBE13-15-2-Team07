@@ -20,7 +20,8 @@ public class PaymentLink {
     @JoinColumn(name = "user_id", nullable = false)
     private User user;
 
-    @Column(name = "fintech_use_num", nullable = false, columnDefinition = "CHAR(24)")
+    // 해제(REVOKED)되면 NULL: 번호를 놓아줘야 재가입한 계정이나 다른 사용자가 같은 번호를 연결할 수 있음
+    @Column(name = "fintech_use_num", columnDefinition = "CHAR(24)")
     private String fintechUseNum;
 
     @Enumerated(EnumType.STRING)
@@ -59,6 +60,7 @@ public class PaymentLink {
             throw new IllegalStateException("이미 해제된 계좌입니다.");
         }
         this.status = PaymentLinkStatus.REVOKED;
+        this.fintechUseNum = null;   // uk_payment_link_fintech에서 번호를 풀어줌 (UNIQUE는 NULL끼리 중복으로 보지 않음)
     }
 
     public boolean isActive() {
