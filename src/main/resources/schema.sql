@@ -172,7 +172,7 @@ CREATE TABLE payment_link
 (
     id              BIGINT      NOT NULL AUTO_INCREMENT,
     user_id         BIGINT      NOT NULL,
-    fintech_use_num CHAR(24)    NOT NULL,             -- 숫자 24자리 고정
+    fintech_use_num CHAR(24)    NULL,                 -- 숫자 24자리 고정, 해제(REVOKED) 시 NULL
     status          VARCHAR(20) NOT NULL,             -- ACTIVE / REVOKED
     linked_at       DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT pk_payment_link         PRIMARY KEY (id),
