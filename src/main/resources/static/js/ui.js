@@ -9,10 +9,11 @@ export function won(n) {
   return n === null || n === undefined ? '-' : Number(n).toLocaleString('ko-KR') + '원';
 }
 
-export const PERIOD_LABEL = { WEEK_1: '1주', WEEK_2: '2주', WEEK_4: '4주' };
-export const PERIOD_DAYS = { WEEK_1: 7, WEEK_2: 14, WEEK_4: 28 };
+// 키는 백엔드 PeriodType enum 이름(WEEK1, WEEK2, WEEK4)과 같아야 한다 (밑줄 없음)
+export const PERIOD_LABEL = { WEEK1: '1주', WEEK2: '2주', WEEK4: '4주' };
+export const PERIOD_DAYS = { WEEK1: 7, WEEK2: 14, WEEK4: 28 };
 export const ROOM_STATUS = { RECRUITING: '모집 중', IN_PROGRESS: '진행 중', SETTLING: '정산 중', SETTLED: '정산 완료', DELETED: '취소됨' };
-export const PART_STATUS = { JOINED: '참여 중', LEFT: '참여 취소', GIVEN_UP: '포기', COMPLETED: '정산 완료', ROOM_CANCELED: '인원 미달로 취소됨' };
+export const PART_STATUS = { ACTIVE: '참여 중', JOINED: '참여 중', LEFT: '참여 취소', GIVEN_UP: '포기', COMPLETED: '정산 완료', ROOM_CANCELED: '인원 미달로 취소됨' };
 export const EXCLUDED_REASON = { GAVE_UP: '챌린지를 포기했어요', OVER_BUDGET: '상한선을 넘었어요', UNLINKED: '진행 중에 통장 연결을 해제했어요' };
 
 // ---------- 날짜 (모두 서울 기준) ----------
