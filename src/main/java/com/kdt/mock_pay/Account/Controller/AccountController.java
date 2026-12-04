@@ -24,6 +24,15 @@ public class AccountController {
         return accountService.open(request);
     }
 
+    // M8 : 통장 조회 → 200 (AccountResponse), 없는 번호면 404
+    @GetMapping("/{fintechUseNum}")
+    public AccountResponse get(
+            @PathVariable
+            @Pattern(regexp = "\\d{24}", message = "핀테크이용번호는 숫자 24자리입니다.")
+            String fintechUseNum){
+        return accountService.find(fintechUseNum);
+    }
+
     @PostMapping("/{fintechUseNum}/deposits")
     @ResponseStatus(HttpStatus.CREATED)
     public DepositResponse deposit(

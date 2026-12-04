@@ -46,6 +46,14 @@ public class AccountService {
         return AccountResponse.from(account);
     }
 
+    // M8 : 통장 조회 (없으면 404). 팀 서버가 통장 연결 때 "이 번호의 통장이 있는지" 확인하는 데 쓴다.
+    public AccountResponse find(String fintechUseNum){
+        Account account = accountRepository.findByFintechUseNum(fintechUseNum)
+                .orElseThrow(() -> new BusinessException(ErrorCode.ACCOUNT_NOT_FOUND));
+
+        return AccountResponse.from(account);
+    }
+
     @Transactional
     public DepositResponse deposit(String fintechUseNum, DepositRequest request){
 
