@@ -11,6 +11,11 @@ import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
+import java.net.ConnectException;
+import java.net.NoRouteToHostException;
+import java.net.SocketTimeoutException;
+import java.net.UnknownHostException;
+
 
 @Slf4j
 @Component
@@ -42,12 +47,37 @@ public class MerchantClient {
                     response.getStatusCode().value(),
                     readBody(response)));
         } catch (ResourceAccessException e) {
-            log.warn("{} timeout or connection failure. txId={}", api, transactionId, e);
+            if (isConnectFailure(e)) {
+                // 연결이 안 됐으므로 요청은 우리 서버에 닿지 않았음 → 망취소 불필요
+                log.warn("{} connection failed (request not delivered). txId={}, cause={}", api, transactionId, e.getMessage());
+                return MerchantResponse.unreachable();
+            }
+            // 연결 뒤 응답 시간 초과 등 : 우리 서버가 받았는지 알 수 없음
+            log.warn("{} timeout. txId={}, cause={}", api, transactionId, e.getMessage());
             return MerchantResponse.timeout();
         } catch (RestClientException e) {
             log.error("{} call failed. txId={}", api, transactionId, e);
             return MerchantResponse.of(500, null);
         }
+    }
+
+    // 원인 예외를 따라가며 "연결 단계에서 실패"했는지 판단한다.
+    // 연결 거부·주소 못 찾음·경로 없음·연결 시간 초과만 해당하고, 읽기 시간 초과 등은 해당하지 않는다.
+    private static boolean isConnectFailure(Throwable error) {
+        for (Throwable t = error; t != null; t = t.getCause()) {
+            if (t instanceof ConnectException || t instanceof UnknownHostException || t instanceof NoRouteToHostException) {
+                return true;
+            }
+            if (t instanceof SocketTimeoutException
+                    && t.getMessage() != null
+                    && t.getMessage().toLowerCase().contains("connect")) {
+                return true;
+            }
+            if (t.getCause() == t) {
+                break;
+            }
+        }
+        return false;
     }
 
     private MerchantResponseBody readBody(RestClient.RequestHeadersSpec.ConvertibleClientHttpResponse response) {

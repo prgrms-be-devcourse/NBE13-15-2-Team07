@@ -306,6 +306,27 @@ class PaymentServiceTest {
     }
 
     @Test
+    @DisplayName("M3: X1 연결 실패(우리 서버 꺼짐)면 FAILED(MERCHANT_UNREACHABLE)이고 망취소는 보내지 않는다")
+    void approveUnreachableSkipsNetCancel() {
+        pendingPayment(9_000);
+        account.deposit(10_000);
+        accountFound();
+        when(merchantClient.sendApproved(any())).thenReturn(MerchantResponse.unreachable());
+
+        PaymentResponse response = service.approve(TX);
+
+        assertThat(response.status()).isEqualTo(PaymentStatus.FAILED);
+        assertThat(response.failureReason()).isEqualTo(FailureReason.MERCHANT_UNREACHABLE);
+        assertThat(account.getBalance()).isEqualTo(10_000);
+        verify(merchantClient, never()).sendCanceled(anyString());          // 요청이 닿지 않았으므로 X2 불필요
+
+        ArgumentCaptor<Delivery> delivery = ArgumentCaptor.forClass(Delivery.class);
+        verify(deliveryRepository, times(1)).save(delivery.capture());      // 호출 기록은 X1 한 건뿐
+        assertThat(delivery.getValue().getErrorType()).isEqualTo(FailureReason.MERCHANT_UNREACHABLE);
+        assertThat(delivery.getValue().getRespondedAt()).isNull();
+    }
+
+    @Test
     @DisplayName("M3: 망취소까지 실패해도 결제는 FAILED, 실패 기록을 남기고 예외는 던지지 않는다")
     void approveTimeoutNetCancelFails() {
         pendingPayment(9_000);

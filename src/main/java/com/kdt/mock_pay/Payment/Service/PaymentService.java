@@ -134,7 +134,7 @@ public class PaymentService {
         payment.fail(response.failureReason(), respondedAt);
         deliveryRepository.save(Delivery.failure(payment, DeliveryEventType.APPROVE, DeliveryTrigger.USER,
                 response.failureReason(), response.httpCode(), response.result(),
-                requestedAt, response.isTimeout() ? null : respondedAt));   // 타임아웃이면 응답 시각 없음
+                requestedAt, response.hasResponse() ? respondedAt : null));   // 응답을 못 받았으면(타임아웃·연결 실패) 응답 시각 없음
         // 4xx·5xx는 우리 서버가 "처리 안 함"을 응답으로 알려 준 것 → 망취소 불필요
         // 타임아웃만 결과를 모르니 되돌림
         if (response.isTimeout()) {
@@ -159,7 +159,7 @@ public class PaymentService {
         // 망취소까지 실패 : 우리 서버에 기록이 남았을 수 있음 → 기록으로 남겨 수동 확인
         deliveryRepository.save(Delivery.failure(payment, DeliveryEventType.CANCEL, DeliveryTrigger.NET_CANCEL,
                 response.failureReason(), response.httpCode(), response.result(),
-                requestedAt, response.isTimeout() ? null : respondedAt));
+                requestedAt, response.hasResponse() ? respondedAt : null));
         log.warn("Net cancel failed. Merchant may still have the record. txId={}", payment.getTransactionId());
     }
 
@@ -221,7 +221,7 @@ public class PaymentService {
         // 4-2. 실패 : 결제·잔액은 그대로, 호출 기록만 남기고 502
         deliveryRepository.save(Delivery.failure(payment, DeliveryEventType.CANCEL, DeliveryTrigger.USER,
                 response.failureReason(), response.httpCode(), response.result(),
-                requestedAt, response.isTimeout() ? null : respondedAt));
+                requestedAt, response.hasResponse() ? respondedAt : null));
         throw new BusinessException(ErrorCode.CANCEL_NOT_DELIVERED);
     }
 }

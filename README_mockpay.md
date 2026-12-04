@@ -110,7 +110,7 @@ docker compose up -d
 | `mock_ledger` | `Ledger` | 잔액이 바뀔 때마다 한 줄. `DEPOSIT`(+) / `PAYMENT`(-) / `REFUND`(+), 거래 직후 잔액 기록 |
 | `mock_delivery` | `Delivery` | 우리 서버 호출 기록. 이벤트(`APPROVE`/`CANCEL`), 트리거(`USER`/`NET_CANCEL`), 결과, HTTP 코드, 오류 유형 |
 
-열거형: `PaymentStatus`(PENDING, APPROVED, REJECTED, FAILED, CANCELED), `RejectReason`(INSUFFICIENT_BALANCE, MANUAL), `FailureReason`(MERCHANT_TIMEOUT, MERCHANT_REJECTED, MERCHANT_ERROR), `DeliveryStatus`, `AccountStatus`, `LedgerEntryType`
+열거형: `PaymentStatus`(PENDING, APPROVED, REJECTED, FAILED, CANCELED), `RejectReason`(INSUFFICIENT_BALANCE, MANUAL), `FailureReason`(MERCHANT_TIMEOUT, MERCHANT_UNREACHABLE, MERCHANT_REJECTED, MERCHANT_ERROR), `DeliveryStatus`, `AccountStatus`, `LedgerEntryType`
 
 ### 2.4 서버 실행
 
@@ -162,7 +162,8 @@ M3 승인 순서
 | 2xx | `APPROVED` | 차감 | 원장 `PAYMENT`(음수) + 호출 기록 저장 |
 | 4xx | `FAILED (MERCHANT_REJECTED)` | 그대로 | 우리 서버가 "처리 안 함"을 알려 준 것이라 망취소 안 함 |
 | 5xx | `FAILED (MERCHANT_ERROR)` | 그대로 | 망취소 안 함 |
-| 타임아웃 | `FAILED (MERCHANT_TIMEOUT)` | 그대로 | 결과를 모르므로 **망취소 X2 1회** (트리거 `NET_CANCEL`) |
+| 응답 시간 초과 | `FAILED (MERCHANT_TIMEOUT)` | 그대로 | 요청이 닿았는지 모르므로 **망취소 X2 1회** (트리거 `NET_CANCEL`) |
+| 연결 실패 (서버 꺼짐·연결 거부·연결 시간 초과) | `FAILED (MERCHANT_UNREACHABLE)` | 그대로 | 요청이 닿지 못했으므로 **망취소를 보내지 않음** |
 | (잔액 부족) | `REJECTED (INSUFFICIENT_BALANCE)` | 그대로 | X1 전송 안 함 |
 
 M4 거절: `PENDING` → `REJECTED (MANUAL)`. 거래 ID 형식은 `tx_\d{8}_[A-Z0-9]{8}`입니다.
@@ -189,7 +190,8 @@ M4 거절: `PENDING` → `REJECTED (MANUAL)`. 거래 ID 형식은 `tx_\d{8}_[A-Z
 X1 본문: `transactionId`, `fintechUseNum`, `amount`, `merchantName`, `merchantCategoryCode`, `paidAt`(결제 시각, **승인 시각 아님**, `+09:00` 포함)
 
 - 응답의 `result`(2xx) 또는 `code`(4xx·5xx)를 `mock_delivery.result`에 저장합니다.
-- 연결 3초 / 응답 5초, 재시도 없음. 네트워크 오류·타임아웃은 `MERCHANT_TIMEOUT`으로 처리합니다.
+- 연결 3초 / 응답 5초, 재시도 없음.
+- 연결 단계에서 실패하면(연결 거부, 주소 못 찾음, 연결 시간 초과) `MERCHANT_UNREACHABLE`, 연결 뒤 응답 시간 초과 등 원인을 알 수 없는 입출력 오류는 `MERCHANT_TIMEOUT`으로 처리합니다. 후자만 망취소 대상입니다.
 - X2 호출 시점: M5 취소(트리거 `USER`, 성공해야 환불), X1 타임아웃 직후 망취소(트리거 `NET_CANCEL`, 1회만).
 
 ### 3.5 오류 응답 형식
@@ -220,22 +222,41 @@ X1 본문: `transactionId`, `fintechUseNum`, `amount`, `merchantName`, `merchant
 ### 4.1 테스트 실행
 
 ```bash
-./gradlew test --tests '*PaymentTest' --tests '*AccountTest' --tests '*MerchantResponseTest' --tests '*MerchantClientTest' --tests '*AccountServiceTest' --tests '*PaymentServiceTest'    # MacOS·Linux
-.\gradlew test --tests '*PaymentTest' --tests '*AccountTest' --tests '*MerchantResponseTest' --tests '*MerchantClientTest' --tests '*AccountServiceTest' --tests '*PaymentServiceTest'    # Windows
+./gradlew test               # 단위·컨트롤러 테스트 80개. DB·Docker 불필요    (MacOS·Linux)
+./gradlew integrationTest    # DB 통합 테스트 15개. Docker 필요 (MySQL 컨테이너를 테스트가 직접 띄움)
+.\gradlew test               # Windows
+.\gradlew integrationTest
 ```
 
-- 아래 테스트 51개는 **DB·네트워크 없이** 실행됩니다. MySQL 컨테이너나 `.env`가 필요 없습니다.
-- `./gradlew test` 전체 실행에는 `MockPayApplicationTests`(컨텍스트 로드)가 포함되며, 이 테스트는 DB 연결(`.env`, MySQL 컨테이너)을 씁니다.
-- 결과 리포트: `build/reports/tests/test/index.html`
+| 명령 | 포함 | 필요한 것 |
+|:---|:---|:---|
+| `./gradlew test` (`build`에도 포함) | 아래 단위·컨트롤러 테스트 80개 | 없음 (DB·Docker·`.env` 불필요) |
+| `./gradlew integrationTest` | `@Tag("integration")` 테스트 15개 | Docker 실행. 로컬 MySQL(3308)·`.env`는 불필요 |
+
+- 통합 테스트는 `mysql:8.4` 컨테이너를 테스트가 직접 띄우고 실제 `DB/schema.sql`(CHECK·UNIQUE 제약 포함)을 적용합니다. 개발용 DB는 건드리지 않습니다. 첫 실행은 이미지를 받느라 오래 걸릴 수 있습니다.
+- 우리 서버 호출(`MerchantClient`)만 가짜이고, 서비스·리포지토리·SQL·트랜잭션은 실제입니다.
+- 결과 리포트: `build/reports/tests/test/index.html` (통합 테스트는 `build/reports/tests/integrationTest/index.html`)
+
+단위·컨트롤러 테스트 (DB 없음, 80개)
 
 | 테스트 | 종류 | 개수 | 확인 내용 |
 |:---|:---|:---:|:---|
 | `PaymentTest` | 단위 | 9 | 상태 전이 규칙. 허용되지 않는 전이는 409 `INVALID_PAYMENT_STATUS` |
 | `AccountTest` | 단위 | 6 | 입금·출금, 0원 이하 입금 거부, 잔액 초과 출금 거부, `canPay` 경계값 |
 | `AccountServiceTest` | 단위 | 2 | M8: 있는 번호는 번호·예금주·은행·잔액 반환 / 없는 번호는 404 `ACCOUNT_NOT_FOUND` |
-| `MerchantResponseTest` | 단위 | 5 | HTTP 코드 → 성공 / `MERCHANT_REJECTED` / `MERCHANT_ERROR` / `MERCHANT_TIMEOUT` 분류 |
-| `MerchantClientTest` | `MockRestServiceServer` | 5 | X1·X2 요청 형식(메서드, 경로, `X-API-KEY`, JSON 본문, X2는 본문 없음), 4xx·5xx·연결 실패 처리 |
-| `PaymentServiceTest` | 단위 (Mockito) | 24 | 결제 만들기·거절·승인·취소·내역 조회 서비스 규칙 (4.2 참고) |
+| `MerchantResponseTest` | 단위 | 6 | HTTP 코드 → 성공 / `MERCHANT_REJECTED` / `MERCHANT_ERROR` / `MERCHANT_TIMEOUT` / `MERCHANT_UNREACHABLE` 분류 |
+| `MerchantClientTest` | `MockRestServiceServer` | 8 | X1·X2 요청 형식(메서드, 경로, `X-API-KEY`, JSON 본문, X2는 본문 없음), 4xx·5xx 처리, 연결 거부·연결 시간 초과·주소 못 찾음은 `UNREACHABLE`, 응답 시간 초과·원인 불명 오류는 `TIMEOUT` |
+| `PaymentServiceTest` | 단위 (Mockito) | 25 | 결제 만들기·거절·승인·취소·내역 조회 서비스 규칙 (4.2 참고) |
+| `AccountControllerTest` | `@WebMvcTest` | 12 | M1·M7·M8 입력 검증(400 + `fieldErrors`), 24자리 번호 형식, JSON 문법 오류·잘못된 Content-Type, 404·405·500 오류 응답 형식 |
+| `PaymentControllerTest` | `@WebMvcTest` | 12 | M2 필드별 검증, 거래 ID 형식, 409·404·502 매핑, M6 날짜 누락·형식 오류, 페이지 크기 기본 20·최대 50 |
+
+DB 통합 테스트 (MySQL 컨테이너, 15개)
+
+| 테스트 | 개수 | 확인 내용 |
+|:---|:---:|:---|
+| `MockPayApplicationTests` | 1 | 컨텍스트 로드, JPA 매핑이 실제 스키마와 일치 (`ddl-auto: validate`) |
+| `PaymentHistoryIntegrationTest` | 6 | M6 `findHistory` SQL: 범위 경계(`from 00:00` 이상, `to+1일 00:00` 미만), 시각 같으면 ID 내림차순, 페이지 나누기, 다른 통장 제외, `sort` 파라미터 무시. DB 제약: 같은 결제의 `PAYMENT` 원장 중복 방지(UNIQUE) |
+| `PaymentLockAndRollbackIntegrationTest` | 8 | **행 잠금**: 같은 결제 3건 동시 승인 시 X1 1회·차감 1번·나머지 409, 같은 통장의 두 결제 동시 승인 시 한 건만 승인·잔액 음수 없음, 동시 입금 8건 잔액·원장 일치<br>**롤백·커밋**: 승인 중 DB 오류 시 결제·잔액·호출 기록 전부 롤백(단, X1은 이미 나감), 취소 전달 실패 시 502지만 호출 기록은 커밋(`noRollbackFor`), 취소 성공 시 환불·원장·기록이 함께 커밋, 연결 실패는 망취소 없이 `FAILED` 커밋, 타임아웃은 호출 기록 2건 커밋 |
 
 ### 4.2 PaymentServiceTest 시나리오
 
@@ -250,6 +271,7 @@ X1 본문: `transactionId`, `fintechUseNum`, `amount`, `merchantName`, `merchant
 | | 4xx·5xx: FAILED, 잔액 그대로, 망취소 없음 |
 | | 타임아웃: FAILED(MERCHANT_TIMEOUT) 후 망취소 X2 **1회**, 호출 기록 2건(`APPROVE` 실패 + `NET_CANCEL` 성공) |
 | | 망취소도 실패: 예외 없이 FAILED 유지, 실패 기록 남김, 재시도 없음 |
+| | 연결 실패(UNREACHABLE): FAILED(MERCHANT_UNREACHABLE), 망취소 X2 보내지 않음, 호출 기록 1건(응답 시각 없음) |
 | | PENDING 아님 409 / 없는 거래 404 (X1 전송 안 함) |
 | M5 취소 | 2xx: CANCELED·잔액 환불·`REFUND` 원장(양수)·성공 기록 |
 | | X2 4xx·5xx·타임아웃: 502 `CANCEL_NOT_DELIVERED`, 결제는 APPROVED·잔액 그대로, 실패 기록 남김 |
@@ -259,8 +281,10 @@ X1 본문: `transactionId`, `fintechUseNum`, `amount`, `merchantName`, `merchant
 테스트 방식
 
 - 서비스 테스트: 리포지토리와 `MerchantClient`를 Mockito 가짜로 바꿉니다. 잔액·상태는 실제 `Account`·`Payment` 객체에 반영되므로 결과를 값으로 확인합니다.
-- `MerchantClientTest`: `MockRestServiceServer`가 우리 서버 대신 응답하므로 실제 8080 서버가 필요 없습니다. `connectionFailureIsTimeout`은 `IOException`을 던져 연결 실패 시 예외 없이 `MERCHANT_TIMEOUT`이 되는지 봅니다.
-- **트랜잭션 롤백, 행 잠금(`FOR UPDATE`), 실제 SQL(`findHistory`)은 DB가 필요**해서 이 테스트들이 검증하지 않습니다. 4.3의 stub이나 `merchant-integration.http`로 확인합니다.
+- `MerchantClientTest`: `MockRestServiceServer`가 우리 서버 대신 응답하므로 실제 8080 서버가 필요 없습니다. `ConnectException`, `SocketTimeoutException("Connect timed out")`, `SocketTimeoutException("Read timed out")` 등을 던져 예외 없이 `UNREACHABLE`/`TIMEOUT`으로 구분되는지 봅니다.
+- 컨트롤러 테스트(`@WebMvcTest`): 서비스를 가짜로 두고 입력 검증과 오류 응답(상태 코드, `code`, `fieldErrors`)만 확인합니다. 검증에서 걸리면 서비스가 호출되지 않는지도 함께 봅니다.
+- 통합 테스트: 동시 요청은 스레드를 같은 시점에 출발시켜 실제 DB 행 잠금으로 직렬화되는지 확인합니다. 아래 두 가지를 일부러 망가뜨려 테스트가 실제로 실패하는지 확인했습니다. (`findByTransactionIdForUpdate`의 `@Lock` 제거 → 동시 승인 테스트 실패, `cancel`의 `noRollbackFor` 제거 → 호출 기록 커밋 테스트 실패)
+- 통합 테스트가 다루지 않는 것: 서버를 실제로 띄운 전체 HTTP 흐름과 우리 서버와의 실제 연동은 4.3의 stub이나 `merchant-integration.http`로 확인합니다.
 
 ### 4.3 가짜 우리 서버(stub)로 확인
 
@@ -331,8 +355,11 @@ X1 본문: `transactionId`, `fintechUseNum`, `amount`, `merchantName`, `merchant
 | - | 타임아웃 망취소 (X2 1회, `NET_CANCEL`) (추가) | ✅ |
 | - | 공통 오류 처리, 원장·호출 기록 저장 | ✅ |
 | - | stub 프로필 (X1·X2 흉내), 웹 콘솔, `.http` 모음 (추가) | ✅ |
-| - | 자동 테스트 51개 (DB 불필요) (추가) | ✅ |
-| - | DB가 필요한 통합 테스트 | ⬜ |
+| - | 연결 실패(`MERCHANT_UNREACHABLE`)는 망취소 생략 (추가) | ✅ |
+| - | 자동 테스트: 단위·컨트롤러 80개 (DB 불필요) (추가) | ✅ |
+| - | DB 통합 테스트 15개 (행 잠금, 롤백·커밋, `findHistory` SQL) (추가) | ✅ |
+| - | `AccountService` 트랜잭션을 Spring 것으로 통일, 조회에 `readOnly` (수정) | ✅ |
+| - | `./gradlew build`가 DB 없이 통과하도록 테스트 분리 (수정) | ✅ |
 
 ### 5.2 결제 승인 흐름 (M3)
 
@@ -376,11 +403,12 @@ public PaymentResponse cancel(String transactionId) { ... }
 2xx       → failureReason = null          (성공)
 4xx       → MERCHANT_REJECTED             (우리 서버가 거절)
 그 외     → MERCHANT_ERROR                (5xx 등)
-timeout() → httpCode = null, MERCHANT_TIMEOUT
+timeout() → httpCode = null, MERCHANT_TIMEOUT       (연결 뒤 응답 시간 초과 등, 닿았는지 모름)
+unreachable() → httpCode = null, MERCHANT_UNREACHABLE (연결 실패, 요청이 닿지 못함)
 ```
 
 - 호출은 `exchange`로 하므로 **4xx·5xx여도 예외가 나지 않고** 응답이 그대로 돌아옵니다. 결과 판단은 `MerchantResponse`가 맡습니다.
-- 연결 실패·읽기 시간 초과(`ResourceAccessException`)는 `MERCHANT_TIMEOUT`으로 처리합니다.
+- 연결 실패·읽기 시간 초과(`ResourceAccessException`)는 원인 예외를 따라가 구분합니다. 연결 거부·주소 못 찾음·경로 없음·연결 시간 초과는 `MERCHANT_UNREACHABLE`(요청이 닿지 못함, 망취소 불필요), 그 외(읽기 시간 초과 등)는 `MERCHANT_TIMEOUT`(닿았는지 모름, 망취소)입니다.
 - `RestClientConfig`가 모든 요청에 `X-API-KEY`를 자동으로 붙이고, 타임아웃(연결 3초 / 응답 5초)은 `application.yml`의 `mock-pay.merchant.*` 값을 씁니다.
 - 로그에 `→ POST ... | body: ...`가 찍혀 무엇을 보냈는지 바로 확인할 수 있습니다. (API 키는 찍지 않음)
 
@@ -432,7 +460,12 @@ timeout() → httpCode = null, MERCHANT_TIMEOUT
 | 추가 | **stub 프로필**: X1·X2를 모두 흉내 내고 API 키도 검사 |
 | 추가 | **웹 콘솔** `static/index.html` |
 | 추가 | 우리 서버 연동 시나리오 `merchant-integration.http` |
-| 추가 | **자동 테스트 51개** (엔티티·응답 분류·우리 서버 호출·통장 조회·결제 서비스) |
+| 추가 | **자동 테스트 80개** (엔티티·응답 분류·우리 서버 호출·통장 조회·결제 서비스·컨트롤러 검증) |
+| 추가 | **DB 통합 테스트 15개** (Testcontainers MySQL): 행 잠금, 트랜잭션 롤백·커밋, `findHistory` SQL, DB 제약. `./gradlew integrationTest` |
+| 변경 | **연결 실패 구분**: 우리 서버가 꺼져 있거나 연결이 안 되면 `MERCHANT_UNREACHABLE`로 처리하고 망취소(X2)를 보내지 않음. 응답 시간 초과만 망취소 |
+| 변경 | `MerchantResponse.hasResponse()` 추가. 응답을 못 받은 호출(타임아웃·연결 실패)은 호출 기록의 응답 시각을 비움 |
+| 변경 | `AccountService`의 `@Transactional`을 Spring 것으로 통일, `find`(M8)에 `readOnly = true` |
+| 변경 | `./gradlew test`는 DB 없는 테스트만, DB가 필요한 테스트(`@Tag("integration")`)는 `integrationTest`로 분리. `build`가 DB·Docker 없이 통과 |
 | 변경 | 우리 서버 연동을 "외부 서비스 호출"이 아닌 "로컬 서버끼리의 호출"로 문서 정정 |
 
 ### 5.14 협업 내용
@@ -446,7 +479,7 @@ timeout() → httpCode = null, MERCHANT_TIMEOUT
 
 | 항목 | 내용 |
 |:---|:---|
-| DB 통합 테스트 | 행 잠금, 트랜잭션 롤백, `findHistory` SQL, 컨트롤러 검증·오류 응답은 아직 자동 테스트가 없음 (4.3 stub, `merchant-integration.http`로 수동 확인) |
-| `@Transactional` 통일 | `AccountService`가 `jakarta.transaction.Transactional`을 쓰고 있어 Spring의 `org.springframework.transaction.annotation`으로 통일 필요 |
+| 전체 HTTP 통합 테스트 | 서버를 실제로 띄워 컨트롤러부터 DB까지 한 번에 거치는 테스트는 없음 (컨트롤러는 가짜 서비스, 서비스·DB는 따로 검증). 우리 서버와의 실제 연동은 4.3 stub, `merchant-integration.http`로 수동 확인 |
+| 외부 호출이 트랜잭션 안에 있음 | 승인·취소가 우리 서버 응답을 기다리는 동안 DB 잠금을 유지함. X1 성공 후 DB 반영이 실패하면 롤백되지만 우리 서버 기록은 남음 (통합 테스트로 재현됨, `TROUBLESHOOTING.md` 5·6번) |
 | 망취소 실패 | 재시도하지 않고 경고 로그와 호출 기록만 남김 → 수동 확인 필요 |
 | 늦게 도착한 X1 | `STUB_TIMEOUT`처럼 X2가 X1보다 먼저 도착하면 우리 서버에 기록이 남을 수 있음 (코드 기준 추정) |

@@ -49,6 +49,17 @@ class MerchantResponseTest {
     }
 
     @Test
+    @DisplayName("연결 실패는 HTTP 코드가 없고 MERCHANT_UNREACHABLE이며 타임아웃이 아니다")
+    void unreachable() {
+        MerchantResponse response = MerchantResponse.unreachable();
+
+        assertThat(response.failureReason()).isEqualTo(FailureReason.MERCHANT_UNREACHABLE);
+        assertThat(response.isTimeout()).isFalse();
+        assertThat(response.isSuccess()).isFalse();
+        assertThat(response.httpCode()).isNull();
+    }
+
+    @Test
     @DisplayName("타임아웃은 HTTP 코드가 없고 MERCHANT_TIMEOUT이다")
     void timeout() {
         MerchantResponse response = MerchantResponse.timeout();

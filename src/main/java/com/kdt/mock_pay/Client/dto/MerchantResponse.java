@@ -27,6 +27,16 @@ public record MerchantResponse(
         return new MerchantResponse(null, null, FailureReason.MERCHANT_TIMEOUT);
     }
 
+    // 연결 자체가 실패 : 요청이 우리 서버에 닿지 못했으므로 망취소가 필요 없다
+    public static MerchantResponse unreachable() {
+        return new MerchantResponse(null, null, FailureReason.MERCHANT_UNREACHABLE);
+    }
+
+    // 우리 서버에서 HTTP 응답을 받았는가 (타임아웃·연결 실패는 false)
+    public boolean hasResponse() {
+        return httpCode != null;
+    }
+
     public boolean isSuccess() {
         return failureReason == null;
     }

@@ -12,6 +12,9 @@ import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
 import java.io.IOException;
+import java.net.ConnectException;
+import java.net.SocketTimeoutException;
+import java.net.UnknownHostException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
@@ -110,14 +113,48 @@ class MerchantClientTest {
     }
 
     @Test
-    @DisplayName("연결 실패·시간 초과는 예외 없이 MERCHANT_TIMEOUT으로 돌려준다")
-    void connectionFailureIsTimeout() {
+    @DisplayName("응답 시간 초과(Read timed out)는 예외 없이 MERCHANT_TIMEOUT으로 돌려준다")
+    void readTimeoutIsTimeout() {
         server.expect(requestTo(BASE + "/api/external/payments"))
-                .andRespond(request -> { throw new IOException("Read timed out"); });
+                .andRespond(request -> { throw new SocketTimeoutException("Read timed out"); });
 
         MerchantResponse response = client.sendApproved(payload());
 
         assertThat(response.isTimeout()).isTrue();
         assertThat(response.httpCode()).isNull();
+    }
+
+    @Test
+    @DisplayName("원인을 알 수 없는 입출력 오류는 요청이 닿았을 수 있으므로 MERCHANT_TIMEOUT으로 본다")
+    void unknownIoFailureIsTimeout() {
+        server.expect(requestTo(BASE + "/api/external/payments"))
+                .andRespond(request -> { throw new IOException("Connection reset"); });
+
+        assertThat(client.sendApproved(payload()).isTimeout()).isTrue();
+    }
+
+    @Test
+    @DisplayName("연결 거부(ConnectException)는 MERCHANT_UNREACHABLE이고 타임아웃이 아니다")
+    void connectionRefusedIsUnreachable() {
+        server.expect(requestTo(BASE + "/api/external/payments"))
+                .andRespond(request -> { throw new ConnectException("Connection refused"); });
+
+        MerchantResponse response = client.sendApproved(payload());
+
+        assertThat(response.failureReason()).isEqualTo(FailureReason.MERCHANT_UNREACHABLE);
+        assertThat(response.isTimeout()).isFalse();
+        assertThat(response.httpCode()).isNull();
+    }
+
+    @Test
+    @DisplayName("연결 시간 초과(Connect timed out)와 주소 못 찾음도 MERCHANT_UNREACHABLE이다")
+    void connectTimeoutAndUnknownHostAreUnreachable() {
+        server.expect(requestTo(BASE + "/api/external/payments"))
+                .andRespond(request -> { throw new SocketTimeoutException("Connect timed out"); });
+        server.expect(requestTo(BASE + "/api/external/payments/tx_20261203_ABCDEFGH/cancel"))
+                .andRespond(request -> { throw new UnknownHostException("merchant.test"); });
+
+        assertThat(client.sendApproved(payload()).failureReason()).isEqualTo(FailureReason.MERCHANT_UNREACHABLE);
+        assertThat(client.sendCanceled("tx_20261203_ABCDEFGH").failureReason()).isEqualTo(FailureReason.MERCHANT_UNREACHABLE);
     }
 }

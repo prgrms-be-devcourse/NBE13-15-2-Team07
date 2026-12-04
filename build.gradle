@@ -29,6 +29,11 @@ dependencies {
 
     testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
 
+    // DB 통합 테스트 : 테스트가 직접 MySQL 컨테이너를 띄운다 (Docker 필요, 로컬 MySQL·.env 불필요)
+    testImplementation 'org.springframework.boot:spring-boot-testcontainers'
+    testImplementation 'org.testcontainers:testcontainers-junit-jupiter'
+    testImplementation 'org.testcontainers:testcontainers-mysql'
+
     testCompileOnly 'org.projectlombok:lombok'
 
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
@@ -38,6 +43,21 @@ dependencies {
     runtimeOnly 'com.mysql:mysql-connector-j'
 }
 
+// ./gradlew test            : DB·Docker 없이 실행되는 테스트만 (@Tag("integration") 제외). build에도 이것만 포함
 tasks.named('test') {
-    useJUnitPlatform()
+    useJUnitPlatform {
+        excludeTags 'integration'
+    }
+}
+
+// ./gradlew integrationTest : MySQL 컨테이너가 필요한 통합 테스트 (Docker 실행 필요)
+tasks.register('integrationTest', Test) {
+    description = 'Runs integration tests that need a MySQL container (Docker required).'
+    group = 'verification'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    useJUnitPlatform {
+        includeTags 'integration'
+    }
+    shouldRunAfter tasks.named('test')
 }
