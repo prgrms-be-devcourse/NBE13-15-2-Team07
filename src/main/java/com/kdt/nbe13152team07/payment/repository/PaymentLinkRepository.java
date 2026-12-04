@@ -11,8 +11,6 @@ public interface PaymentLinkRepository extends JpaRepository<PaymentLink, Long> 
     // 상태와 관계없이 내 행 (해제 후 재연결할 때 되살리기용)
     Optional<PaymentLink> findByUserId(Long userId);
 
-    Optional<PaymentLink> findByUserIdAndStatus(Long userId, PaymentLinkStatus status);
-
     boolean existsByUserIdAndStatus(Long userId, PaymentLinkStatus status);
 
     boolean existsByFintechUseNumAndUserIdNot(String fintechUseNum, Long userId);

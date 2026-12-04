@@ -22,7 +22,8 @@ public class InitCategoryDataRunner implements ApplicationRunner {
             new Seed("FOOD",      "식비",       true),
             new Seed("CAFE",      "카페비",     true),
             new Seed("SHOPPING",  "쇼핑비",     true),
-            new Seed("LIVING",    "생활용품비", true)
+            new Seed("LIVING",    "생활용품비", true),
+            new Seed("ETC", "기타", true)
     );
     @Autowired
     public InitCategoryDataRunner(CategoriesRepository categoriesRepository){

@@ -168,4 +168,18 @@ class PaymentLinkControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.fintechUseNum").value(OTHER_NUM));
     }
+
+    @Test
+    void 다른_사람이_해제한_번호는_연결할_수_있다_201() throws Exception {
+        // 재가입하면 새 user id가 생기므로 "다른 사용자"와 같은 상황
+        link(otherUserId, NUM);
+        mockMvc.perform(delete("/api/payment-links/me").with(loginAs(otherUserId)).with(csrf()))
+                .andExpect(status().isNoContent());
+
+        link(userId, NUM);
+
+        mockMvc.perform(get("/api/payment-links/me").with(loginAs(userId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.fintechUseNum").value(NUM));
+    }
 }
