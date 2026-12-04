@@ -75,6 +75,7 @@ PAYMENT_API_KEY=<팀 서버 .env와 같은 값>
 MERCHANT_BASE_URL=http://localhost:8080
 ```
 
+- 반대로 **우리 서버가 Mock_Pay를 부르는 주소**는 팀 서버 `.env`의 `MOCK_PAY_BASE_URL`(기본 `http://127.0.0.1:8081`)입니다. 통장 연결 때 "그 번호의 통장이 Mock_Pay에 있는지" 확인하므로, **연결 전에 Mock_Pay가 켜져 있어야 합니다.**
 - `MERCHANT_BASE_URL`은 Mock_Pay 서버가 우리 서버를 호출하는 주소(서버끼리 통신)라서 브라우저 쿠키와 무관합니다. 그대로 두면 됩니다.
 
 ### 3-3. 카카오 개발자 콘솔
@@ -213,6 +214,8 @@ curl -X POST http://127.0.0.1:8080/api/external/payments \
 | 마이페이지 **연결 해제** | 연결 `REVOKED`, 진행 중 방에서 순위 제외, 이후 결제는 `IGNORED_NOT_LINKED` |
 | 해제 후 23자리 입력 | "숫자 24자리를 입력해 주세요" |
 | 해제 후 다른 사용자가 쓰는 번호 입력 | "다른 사용자가 연결한 통장입니다" |
+| Mock_Pay에 없는 24자리 번호 입력 (임의 번호) | 404 `FINTECH_ACCOUNT_NOT_FOUND`, "모의 결제에 없는 통장 번호입니다…" 표시, 연결되지 않음 |
+| Mock_Pay(8081)를 끈 채로 연결 시도 | 503 `PAYMENT_PROVIDER_UNAVAILABLE`, 연결되지 않음 (확인을 못 하면 연결시키지 않음) |
 | 같은 번호로 재연결 | 연결 `ACTIVE` 복구 (순위 제외 표시는 유지) |
 
 ### 6-8. 화면 확인 목록

@@ -99,12 +99,9 @@ function render(room, members, me, participationId) {
     side.push(`
       <section class="card">
         <strong>내 챌린지</strong>
-        ${room.status === 'RECRUITING'
-          ? '<span class="small muted">챌린지가 시작되면 지출 내역을 볼 수 있어요.</span>' : ''}
-        ${room.status === 'IN_PROGRESS' && participationId
-          ? `<a class="btn btn-primary" href="/dashboard.html?participationId=${participationId}">지출 내역</a>` : ''}
-        ${(room.status === 'IN_PROGRESS' || room.status === 'SETTLED') && !participationId
-          ? '<span class="small muted">참여 정보를 찾지 못했어요.</span>' : ''}
+        ${participationId
+          ? `<a class="btn btn-primary" href="/dashboard.html?participationId=${participationId}">지출 내역</a>`
+          : '<span class="small muted">참여 정보를 찾지 못했어요.</span>'}
         ${room.status === 'SETTLED' && participationId
           ? `<button type="button" class="btn btn-ghost" id="open-result">결과 보기</button>` : ''}
       </section>`);

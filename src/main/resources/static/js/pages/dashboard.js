@@ -27,20 +27,22 @@ async function init() {
 
   let dash;
   try {
-    dash = await api('/api/participations/dashboard'); // P1 (로그인한 사용자의 진행 중 챌린지)
+    dash = await api('/api/participations/dashboard'); // P1 (로그인 사용자 기준, id 없음)
   } catch (e) {
     const msg = e.code === 'ROOM_CANCELED' ? '인원이 모자라 취소된 방이에요.' : e.message;
     page.innerHTML = `<div class="empty"><strong>${esc(msg)}</strong><a class="btn btn-ghost" href="/mypage.html">마이페이지</a></div>`;
     return;
   }
 
+  // E2는 기간(start~end)이 필수라서, 날짜를 고르기 전에는 방 전체 기간으로 조회한다
+  state.start = dash.startDate;
+  state.end = dash.endDate;
+
   const [room, categories] = await Promise.all([
     api(`/api/rooms/${dash.roomId}`, { login: false }).catch(() => null), // R4
     api('/api/categories', { login: false }).catch(() => []), // E6
   ]);
 
-  state.start = dash.startDate;
-  state.end = dash.endDate;
   render(dash, room, categories);
   loadExpenses(true);
 }
@@ -136,8 +138,7 @@ async function loadExpenses(reset) {
   const rows = document.getElementById('expense-rows');
   if (reset) { state.page = 0; rows.innerHTML = ''; }
   try {
-    // E2: 기간(start~end)으로 조회. 날짜를 고르면 그 하루만 조회한다.
-    const res = await api('/api/expenses', {
+    const res = await api('/api/expenses', { // E2
       query: {
         start: state.date || state.start,
         end: state.date || state.end,

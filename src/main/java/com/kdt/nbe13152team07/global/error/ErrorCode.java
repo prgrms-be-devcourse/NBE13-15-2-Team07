@@ -92,6 +92,10 @@ public enum ErrorCode {
     NOT_SETTLED_YET(HttpStatus.CONFLICT, "아직 정산 전입니다."),
     // 다른 회원이 이미 연결한 통장으로 연결할 때
     FINTECH_NUM_IN_USE(HttpStatus.CONFLICT, "다른 사용자가 연결한 통장입니다."),
+    // 모의 결제(결제 서버)에 없는 통장 번호로 연결할 때
+    FINTECH_ACCOUNT_NOT_FOUND(HttpStatus.NOT_FOUND, "모의 결제에 없는 통장 번호입니다. 모의 결제에서 만든 통장 번호를 입력해 주세요."),
+    // 통장 확인을 위해 결제 서버를 불렀는데 응답이 없거나 오류일 때 (확인 못 하면 연결시키지 않음)
+    PAYMENT_PROVIDER_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "결제 서버에 연결할 수 없어 통장을 확인하지 못했습니다. 잠시 후 다시 시도해 주세요."),
     // 진행 중이 아닌 참여를 포기하려 할 때
     CHALLENGE_NOT_ACTIVE(HttpStatus.CONFLICT, "진행 중인 챌린지가 아닙니다."),
     // 종료일이 지난 뒤 결제 취소가 들어올 때

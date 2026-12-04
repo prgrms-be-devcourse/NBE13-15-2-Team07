@@ -3,6 +3,7 @@ import {
   mountHeader, esc, won, fmtDate, PERIOD_LABEL, PART_STATUS,
   toast, toastError, confirmDialog,
 } from '../ui.js';
+import { fetchTier } from '../tier.js';
 
 const PAGE_SIZE = 10;
 let status = 'ONGOING';
@@ -10,6 +11,7 @@ let status = 'ONGOING';
 if (await requireLogin()) {
   mountHeader('my');
   loadProfile();
+  loadTier();
   loadLink();
   loadParticipations(0);
 }
@@ -51,6 +53,31 @@ async function loadProfile() {
       }
     });
   } catch (e) { toastError(e); }
+}
+
+// ---------- 내 티어 (GET /api/users/me/Tier) ----------
+async function loadTier() {
+  const card = document.getElementById('tier-card');
+  try {
+    const t = await fetchTier();
+    const next = t.nextTier
+      ? `${esc(t.nextTier)}까지 ${t.nextTierScore - t.score}점 남았어요`
+      : '최고 티어에 도달했어요';
+    card.innerHTML = `
+      <div style="display:flex;flex-direction:column;gap:2px">
+        <span class="small muted">내 티어</span>
+        <strong style="font-size:24px;letter-spacing:1px">${esc(t.tier)}</strong>
+        <span>${t.score}점</span>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:6px">
+        <div class="progress" role="img" aria-label="${t.nextTier ? `${esc(t.nextTier)}까지 ${t.progress}% 진행` : '최고 티어'}">
+          <div style="width:${t.progress}%"></div>
+        </div>
+        <span class="small muted">${next}</span>
+      </div>`;
+  } catch (e) {
+    card.innerHTML = '<span class="small muted">티어를 불러오지 못했어요.</span>';
+  }
 }
 
 // ---------- L2 통장 조회 · L3 해제 ----------

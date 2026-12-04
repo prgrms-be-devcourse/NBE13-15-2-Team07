@@ -48,6 +48,9 @@ p { margin: 0; }
 .nav a[aria-current="page"] { color: var(--ink); font-weight: 700; border-bottom-color: var(--ink); }
 .header-actions { display: flex; gap: 8px; align-items: center; }
 
+.tier-chip { display: inline-flex; align-items: center; min-height: 32px; padding: 0 12px; border: 1px solid var(--ink); border-radius: 999px; font-size: 13px; font-weight: 700; color: var(--ink); text-decoration: none; letter-spacing: .5px; }
+.tier-chip:hover { background: var(--primary-weak); }
+
 /* buttons */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 0 22px; border-radius: var(--radius-sm); border: 1px solid transparent; font: inherit; font-weight: 700; text-decoration: none; cursor: pointer; }
 .btn:disabled { opacity: .5; cursor: not-allowed; }
