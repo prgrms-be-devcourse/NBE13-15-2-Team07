@@ -64,6 +64,8 @@ src/main/java/com/kdt/nbe13152team07/payment
 해제는 행을 지우지 않고 `status`를 `REVOKED`로 바꾸며, 다시 연결하면 같은 행을 `ACTIVE`로 되살립니다.
 회원 탈퇴는 soft delete라서 행이 지워지지 않습니다. 대신 탈퇴할 때 `UserService`가 연결을 해제(`REVOKED`)해서, 재가입한 뒤 같은 통장을 다시 연결할 수 있습니다.
 
+X1은 업종코드로 구한 카테고리 코드를 `category` 테이블에서 찾으므로, 해당 코드가 테이블에 있어야 합니다. 데이터는 서버가 시작될 때 `InitCategoryDataRunner`가 없는 코드만 넣습니다 (UTILITY, RENT, TELECOM, TRANSPORT, FOOD, CAFE, SHOPPING, LIVING). 코드가 없으면 X1은 404 `CATEGORY_NOT_FOUND`로 응답하고, mock-pay는 그 결제를 실패(`FAILED`)로 처리합니다.
+
 ## 3. API
 
 ### 3.1 통장 연결 (로그인 사용자, JWT)
@@ -199,4 +201,7 @@ X1 요청 본문: `transactionId`, `fintechUseNum`, `amount`(1~10,000,000), `mer
 |:---|:---|
 | 모의 결제 서버(mock-pay) | X1·X2 요청 형식 맞춤: 결제 시각 필드 `paidAt`(`+09:00` 포함 `OffsetDateTime`), X2 경로 `/{transactionId}/cancel` |
 | 지출 집계 | 지출 저장은 `ExpenseService.recordPayment`, 취소는 `ExpenseService.cancelByPaymentTx`에 요청. 제외 카테고리는 지출에 저장하지 않고 집계에서 계산하기로 결정 |
-| 방·참여 | 통장 연결 여부 `PaymentLinkService.isLinked` 제공 |
+| 카테고리 | `CategoryClassifier`가 MCC로 구한 코드를 `category` 테이블에서 조회 (데이터는 `InitCategoryDataRunner`가 서버 시작 시 넣음) |
+| 방·참여 | 통장 연결 여부 `PaymentLinkService.isLinked` 제공 → `RoomService`가 방 생성·참여 시 확인 (연결 안 됨 409 `PAYMENT_LINK_REQUIRED`) |
+| 챌린지 결과 | `ResultService`가 정산 시 `isLinked`로 확인해, 통장을 해제한 참여자는 랭킹에서 제외 (`ExcludedReason.UNLINKED`) |
+| 회원 | `UserService`가 회원 탈퇴 시 `isLinked` 확인 후 `unlink`로 연결 해제 |
