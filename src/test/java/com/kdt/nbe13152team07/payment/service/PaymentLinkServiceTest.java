@@ -18,7 +18,13 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.junit.jupiter.api.function.Executable;
 
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.transaction.support.SimpleTransactionStatus;
+import org.springframework.transaction.support.TransactionCallback;
+import org.springframework.transaction.support.TransactionOperations;
+
 import java.time.Clock;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.Optional;
@@ -50,6 +56,7 @@ class PaymentLinkServiceTest {
 
     @Mock PaymentLinkRepository paymentLinkRepository;
     @Mock UserRepository userRepository;
+    @Mock com.kdt.nbe13152team07.payment.client.MockPayAccountClient mockPayAccountClient;
 
     private PaymentLinkService service;
     private User user;
@@ -57,7 +64,9 @@ class PaymentLinkServiceTest {
     @BeforeEach
     void setUp() {
         Clock clock = Clock.fixed(NOW.atZone(SEOUL).toInstant(), SEOUL);
-        service = new PaymentLinkService(paymentLinkRepository, userRepository, clock);
+        // 트랜잭션 없이 콜백을 그대로 실행 (쓰기 단계의 경계 검증은 별도 테스트에서 한다)
+        service = new PaymentLinkService(paymentLinkRepository, userRepository, clock,
+                mockPayAccountClient, TransactionOperations.withoutTransaction());
         user = mock(User.class);
     }
 
@@ -87,6 +96,7 @@ class PaymentLinkServiceTest {
         void 처음_연결하면_ACTIVE로_새로_저장한다() {
             given(paymentLinkRepository.findByUserId(USER_ID)).willReturn(Optional.empty());
             given(paymentLinkRepository.existsByFintechUseNumAndUserIdNot(FINTECH, USER_ID)).willReturn(false);
+            given(mockPayAccountClient.exists(FINTECH)).willReturn(true);
             given(userRepository.findById(USER_ID)).willReturn(Optional.of(user));
 
             PaymentLinkResponse response = service.link(USER_ID, request);
@@ -104,19 +114,20 @@ class PaymentLinkServiceTest {
 
         @Test
         void 이미_연결된_통장이_있으면_409_ALREADY_LINKED() {
-            given(paymentLinkRepository.findByUserId(USER_ID)).willReturn(Optional.of(activeLink()));
+            given(paymentLinkRepository.existsByUserIdAndStatus(USER_ID, PaymentLinkStatus.ACTIVE)).willReturn(true);
 
             assertErrorCode(() -> service.link(USER_ID, request), ErrorCode.ALREADY_LINKED);
             verify(paymentLinkRepository, never()).save(any());
+            verify(mockPayAccountClient, never()).exists(any());   // DB로 걸러지는 건 결제 서버까지 안 부름
         }
 
         @Test
         void 다른_사람이_쓰는_번호면_409_FINTECH_NUM_IN_USE() {
-            given(paymentLinkRepository.findByUserId(USER_ID)).willReturn(Optional.empty());
             given(paymentLinkRepository.existsByFintechUseNumAndUserIdNot(FINTECH, USER_ID)).willReturn(true);
 
             assertErrorCode(() -> service.link(USER_ID, request), ErrorCode.FINTECH_NUM_IN_USE);
             verify(paymentLinkRepository, never()).save(any());
+            verify(mockPayAccountClient, never()).exists(any());
         }
 
         @Test
@@ -124,6 +135,7 @@ class PaymentLinkServiceTest {
             PaymentLink revoked = revokedLink();
             given(paymentLinkRepository.findByUserId(USER_ID)).willReturn(Optional.of(revoked));
             given(paymentLinkRepository.existsByFintechUseNumAndUserIdNot(FINTECH, USER_ID)).willReturn(false);
+            given(mockPayAccountClient.exists(FINTECH)).willReturn(true);
 
             PaymentLinkResponse response = service.link(USER_ID, request);
 
@@ -139,9 +151,140 @@ class PaymentLinkServiceTest {
         }
 
         @Test
+        void 결제_서버에_없는_통장이면_404_FINTECH_ACCOUNT_NOT_FOUND_저장하지_않는다() {
+            given(paymentLinkRepository.existsByFintechUseNumAndUserIdNot(FINTECH, USER_ID)).willReturn(false);
+            given(mockPayAccountClient.exists(FINTECH)).willReturn(false);
+
+            assertErrorCode(() -> service.link(USER_ID, request), ErrorCode.FINTECH_ACCOUNT_NOT_FOUND);
+            verify(paymentLinkRepository, never()).save(any());
+            verify(userRepository, never()).findById(any());
+        }
+
+        @Test
+        void 해제했던_사용자도_없는_번호로는_재연결할_수_없다() {
+            // 해제 상태라서 ACTIVE 연결은 없음(기본값 false). 결제 서버가 없다고 하면 쓰기 단계까지 가지 않는다
+            given(paymentLinkRepository.existsByFintechUseNumAndUserIdNot(FINTECH, USER_ID)).willReturn(false);
+            given(mockPayAccountClient.exists(FINTECH)).willReturn(false);
+
+            assertErrorCode(() -> service.link(USER_ID, request), ErrorCode.FINTECH_ACCOUNT_NOT_FOUND);
+            verify(paymentLinkRepository, never()).findByUserId(any());   // 해제된 행을 건드리지(되살리지) 않음
+            verify(paymentLinkRepository, never()).save(any());
+        }
+
+        @Test
+        void 결제_서버를_확인할_수_없으면_503_PAYMENT_PROVIDER_UNAVAILABLE_연결하지_않는다() {
+            given(paymentLinkRepository.existsByFintechUseNumAndUserIdNot(FINTECH, USER_ID)).willReturn(false);
+            given(mockPayAccountClient.exists(FINTECH))
+                    .willThrow(new BusinessException(ErrorCode.PAYMENT_PROVIDER_UNAVAILABLE));
+
+            assertErrorCode(() -> service.link(USER_ID, request), ErrorCode.PAYMENT_PROVIDER_UNAVAILABLE);
+            verify(paymentLinkRepository, never()).save(any());
+        }
+
+        @Test
+        void 결제_서버_확인은_트랜잭션_밖에서_하고_저장은_트랜잭션_안에서_한다() {
+            // 콜백이 실행되는 동안만 true가 되는 가짜 트랜잭션
+            AtomicBoolean inTransaction = new AtomicBoolean(false);
+            TransactionOperations tracking = new TransactionOperations() {
+                @Override
+                public <T> T execute(TransactionCallback<T> action) {
+                    inTransaction.set(true);
+                    try {
+                        return action.doInTransaction(new SimpleTransactionStatus());
+                    } finally {
+                        inTransaction.set(false);
+                    }
+                }
+            };
+            Clock clock = Clock.fixed(NOW.atZone(SEOUL).toInstant(), SEOUL);
+            PaymentLinkService tracked = new PaymentLinkService(paymentLinkRepository, userRepository, clock,
+                    mockPayAccountClient, tracking);
+
+            AtomicBoolean inTxDuringCheck = new AtomicBoolean(true);
+            AtomicBoolean inTxDuringSave = new AtomicBoolean(false);
+            given(paymentLinkRepository.findByUserId(USER_ID)).willReturn(Optional.empty());
+            given(userRepository.findById(USER_ID)).willReturn(Optional.of(user));
+            given(mockPayAccountClient.exists(FINTECH)).willAnswer(call -> {
+                inTxDuringCheck.set(inTransaction.get());
+                return true;
+            });
+            given(paymentLinkRepository.save(any(PaymentLink.class))).willAnswer(call -> {
+                inTxDuringSave.set(inTransaction.get());
+                return call.getArgument(0);
+            });
+
+            tracked.link(USER_ID, request);
+
+            assertThat(inTxDuringCheck).as("결제 서버를 부르는 동안에는 DB 트랜잭션이 없어야 한다").isFalse();
+            assertThat(inTxDuringSave).as("저장은 트랜잭션 안에서").isTrue();
+        }
+
+        @Test
+        void 결제_서버를_기다리는_사이_다른_사람이_같은_번호를_연결하면_409_저장하지_않는다() {
+            // 빠른 검사 때는 비어 있었는데(false), 쓰기 단계에서 다시 보니 이미 쓰고 있음(true)
+            given(paymentLinkRepository.existsByFintechUseNumAndUserIdNot(FINTECH, USER_ID)).willReturn(false, true);
+            given(mockPayAccountClient.exists(FINTECH)).willReturn(true);
+            given(paymentLinkRepository.findByUserId(USER_ID)).willReturn(Optional.empty());
+
+            assertErrorCode(() -> service.link(USER_ID, request), ErrorCode.FINTECH_NUM_IN_USE);
+            verify(paymentLinkRepository, never()).save(any());
+        }
+
+        // ---- 재검사와 저장 사이 틈에서 DB 유니크 제약에 걸리는 경우 (동시 요청) ----
+
+        private PaymentLinkService serviceWhoseWriteStepFails() {
+            TransactionOperations failing = new TransactionOperations() {
+                @Override
+                public <T> T execute(TransactionCallback<T> action) {
+                    throw new DataIntegrityViolationException("Duplicate entry (uk_payment_link_*)");
+                }
+            };
+            Clock clock = Clock.fixed(NOW.atZone(SEOUL).toInstant(), SEOUL);
+            return new PaymentLinkService(paymentLinkRepository, userRepository, clock,
+                    mockPayAccountClient, failing);
+        }
+
+        @Test
+        void 저장_중_유니크_제약에_걸렸는데_다른_사람이_그_번호를_쓰고_있으면_409_FINTECH_NUM_IN_USE() {
+            given(mockPayAccountClient.exists(FINTECH)).willReturn(true);
+            // 1차 검사 때는 비어 있었고(false), 제약 위반 뒤에 다시 보니 쓰고 있음(true)
+            given(paymentLinkRepository.existsByFintechUseNumAndUserIdNot(FINTECH, USER_ID)).willReturn(false, true);
+
+            assertErrorCode(() -> serviceWhoseWriteStepFails().link(USER_ID, request), ErrorCode.FINTECH_NUM_IN_USE);
+        }
+
+        @Test
+        void 저장_중_유니크_제약에_걸렸는데_본인이_이미_연결돼_있으면_409_ALREADY_LINKED() {
+            given(mockPayAccountClient.exists(FINTECH)).willReturn(true);
+            // 1차 검사 때는 연결 없음(false), 제약 위반 뒤에 다시 보니 ACTIVE 연결이 생김(true) - 같은 사용자가 두 번 동시에 누름
+            given(paymentLinkRepository.existsByUserIdAndStatus(USER_ID, PaymentLinkStatus.ACTIVE)).willReturn(false, true);
+
+            assertErrorCode(() -> serviceWhoseWriteStepFails().link(USER_ID, request), ErrorCode.ALREADY_LINKED);
+        }
+
+        @Test
+        void 저장_중_예외가_위_두_경우가_아니면_원래_예외를_그대로_올린다() {
+            given(mockPayAccountClient.exists(FINTECH)).willReturn(true);
+
+            assertThatThrownBy(() -> serviceWhoseWriteStepFails().link(USER_ID, request))
+                    .isInstanceOf(DataIntegrityViolationException.class);
+        }
+
+        @Test
+        void 결제_서버를_기다리는_사이_같은_사용자가_다른_통장을_연결하면_409_ALREADY_LINKED() {
+            // 빠른 검사 때는 연결 없음, 쓰기 단계에서 보니 이미 ACTIVE 연결이 생김 (동시에 두 번 눌렀을 때)
+            given(mockPayAccountClient.exists(FINTECH)).willReturn(true);
+            given(paymentLinkRepository.findByUserId(USER_ID)).willReturn(Optional.of(activeLink()));
+
+            assertErrorCode(() -> service.link(USER_ID, request), ErrorCode.ALREADY_LINKED);
+            verify(paymentLinkRepository, never()).save(any());
+        }
+
+        @Test
         void 사용자가_없으면_404_USER_NOT_FOUND() {
             given(paymentLinkRepository.findByUserId(USER_ID)).willReturn(Optional.empty());
             given(paymentLinkRepository.existsByFintechUseNumAndUserIdNot(FINTECH, USER_ID)).willReturn(false);
+            given(mockPayAccountClient.exists(FINTECH)).willReturn(true);
             given(userRepository.findById(USER_ID)).willReturn(Optional.empty());
 
             assertErrorCode(() -> service.link(USER_ID, request), ErrorCode.USER_NOT_FOUND);

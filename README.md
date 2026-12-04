@@ -8,3 +8,5 @@
 - [방(room)](README_room.md)
 - [참여 · 지출 · 결과 · 보상](README_ParticipationAndReward.md)
 - [모의 결제(MockPay)](https://github.com/prgrms-be-devcourse/NBE13-15-2-Team07/blob/MockPay/README_mockpay.md)
+- [티어(Tier)](README_Tier.md)
+- [트랜잭션 · 통장 연결 검증](README_Transactional.md)

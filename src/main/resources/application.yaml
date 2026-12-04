@@ -105,3 +105,6 @@ app:      # 직접 정의한 설정
 payment:
   # 모의 결제 서버가 API X1, X2를 호출할 때 X-API-KEY 헤더로 보내는 키
   api-key: ${PAYMENT_API_KEY}
+  mock-pay:
+    # 통장 연결 때 "그 번호의 통장이 있는지" 물어볼 결제 서버(Mock_Pay) 주소
+    base-url: ${MOCK_PAY_BASE_URL:http://127.0.0.1:8081}
