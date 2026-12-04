@@ -49,6 +49,7 @@ src/main/java/com/kdt/nbe13152team07/payment
 
 - X1·X2 중복 수신 방지에 Redis를 사용합니다. (`REDIS_HOST`·`REDIS_PORT`, 기본값 `127.0.0.1:6379`)
 - Redis가 꺼져 있어도 결제 수신은 멈추지 않습니다. 중복 확인을 건너뛰고 DB의 `uk_expense_payment_tx_id` UNIQUE 제약이 최종으로 막습니다. (5.3 참고)
+- Redis 대기 시간은 명령·연결 모두 1초입니다. Redis가 응답하지 않아도 결제 수신이 오래 멈추지 않게 하기 위해서입니다. (`application.yaml`의 `spring.data.redis.timeout`·`connect-timeout`)
 
 ### 2.3 테이블
 
@@ -58,9 +59,10 @@ src/main/java/com/kdt/nbe13152team07/payment
 |:---|:---|
 | `uk_payment_link_user` | 사용자 1명당 통장 1개 |
 | `uk_payment_link_fintech` | 같은 핀테크이용번호를 두 사용자가 연결할 수 없음 |
-| `fk_payment_link_user` | 회원 탈퇴 시 연결 정보도 삭제 (`ON DELETE CASCADE`) |
+| `fk_payment_link_user` | 사용자 행이 실제로 삭제되면 연결 정보도 삭제 (`ON DELETE CASCADE`) |
 
 해제는 행을 지우지 않고 `status`를 `REVOKED`로 바꾸며, 다시 연결하면 같은 행을 `ACTIVE`로 되살립니다.
+회원 탈퇴는 soft delete라서 행이 지워지지 않습니다. 대신 탈퇴할 때 `UserService`가 연결을 해제(`REVOKED`)해서, 재가입한 뒤 같은 통장을 다시 연결할 수 있습니다.
 
 ## 3. API
 
@@ -99,7 +101,7 @@ X1 요청 본문: `transactionId`, `fintechUseNum`, `amount`(1~10,000,000), `mer
 | 종료일 24:00 이후 취소 | 409 | `CHALLENGE_ENDED` |
 | API 키 없음 · 틀림 | 401 | `INVALID_API_KEY` |
 
-무시하는 결제도 200으로 응답하는 이유: mock-pay가 4xx·5xx를 받으면 재시도하므로, 처리할 필요가 없는 결제는 정상 응답으로 끝냅니다.
+무시하는 결제도 200으로 응답하는 이유: mock-pay는 4xx·5xx를 받으면 결제를 실패(`FAILED`)로 처리합니다. 우리 쪽에서 기록할 필요만 없는 결제는 정상 응답으로 끝내야 결제 자체는 승인됩니다.
 
 ### 3.3 업종코드(MCC) → 카테고리
 
@@ -145,6 +147,8 @@ X1 요청 본문: `transactionId`, `fintechUseNum`, `amount`(1~10,000,000), `mer
 | 취소 마감 | 종료일 23:59:59 취소 | 취소 성공 |
 | 취소 마감 | 종료일 다음 날 00:00:00 취소 | 409 `CHALLENGE_ENDED` |
 
+> **명세와 다른 점:** 명세는 "결제 시각이 미래면 400"이지만, mock-pay와 우리 서버의 시계가 조금만 어긋나도 정상 결제가 막히지 않도록 1분까지 허용합니다 (`PaymentReceiveService.ALLOWED_CLOCK_SKEW`). 명세대로 오차를 허용하지 않으려면 이 값을 `Duration.ZERO`로 바꾸면 됩니다.
+
 ## 5. 담당 작업 상세
 
 ### 5.1 구현 현황
@@ -162,22 +166,24 @@ X1 요청 본문: `transactionId`, `fintechUseNum`, `amount`(1~10,000,000), `mer
 
 ### 5.2 중복 수신 방지 (Redis)
 
-- mock-pay는 응답을 못 받으면 같은 결제를 다시 보냅니다. 같은 `transactionId`가 두 번 기록되지 않도록 Redis에 처리 상태를 남깁니다.
+- 같은 결제가 다시 들어올 수 있습니다 (수동 재전송, 네트워크 중복 등). 같은 `transactionId`가 두 번 기록되지 않도록 Redis에 처리 상태를 남깁니다.
+- mock-pay는 X1을 재시도하지 않습니다. 응답이 5초 안에 오지 않으면 X2 망취소를 한 번 보내고, 이 경우 X2는 `NOT_RECORDED`로 응답합니다.
 - 키: `payment:approve:{txId}`(X1), `payment:cancel:{txId}`(X2), TTL 10분
   - 승인과 취소는 같은 `transactionId`를 쓰므로 키 앞부분을 나눴습니다. 하나로 쓰면 승인 후 10분 동안 취소가 `DUPLICATE`로 막힙니다.
 - 흐름: `SET NX`로 `PROCESSING` 표시 → DB 처리 → 결과 JSON으로 덮어씀
   - 이미 결과가 있으면 첫 응답 내용에 `result`만 `DUPLICATE`로 바꿔 반환
-  - 처리 도중 실패하면 표시를 지워 mock-pay의 재시도가 다시 처리되게 함
+  - 처리 도중 실패하면 표시를 지워, 같은 결제를 다시 보냈을 때 처리되게 함
 - 미래 시각 검사는 Redis 표시 **전에** 합니다. 먼저 표시하면 수정해서 다시 보낸 요청도 10분 동안 `DUPLICATE`로 막히기 때문입니다.
 
 ### 5.3 DB 커밋 이후 Redis 기록 · Redis 장애 대응
 
-- 문제: 처음에는 한 트랜잭션 안에서 Redis에 결과를 먼저 쓰고 DB를 커밋했습니다. 커밋이 실패하면 DB는 롤백됐는데 Redis에는 `RECORDED`가 남아 재시도가 `DUPLICATE`로 막혔습니다.
+- 문제: 처음에는 한 트랜잭션 안에서 Redis에 결과를 먼저 쓰고 DB를 커밋했습니다. 커밋이 실패하면 DB는 롤백됐는데 Redis에는 `RECORDED`가 남아, 같은 결제를 다시 보내도 `DUPLICATE`로 막혔습니다.
 - 해결: `PaymentReceiveService`(트랜잭션 없음, Redis)와 `PaymentRecordService`(`@Transactional`, DB)로 클래스를 나눴습니다. `recordService` 호출이 끝난 시점이 커밋 완료 시점이므로, 그 뒤에만 Redis에 결과를 씁니다.
   - 같은 클래스 안에서 호출하면 `@Transactional`이 적용되지 않아 클래스를 분리했습니다.
 - Redis 장애: `PaymentReceiptStore`가 Redis 오류(`DataAccessException`)를 로그만 남기고 넘깁니다.
   - 중복 확인을 못 하면 처리를 진행하고, 중복은 `expense.payment_tx_id` UNIQUE 제약이 최종으로 막습니다.
   - 결과 저장에 실패해도 DB는 이미 커밋됐으므로 응답은 정상으로 나갑니다.
+  - Redis 명령·연결 대기 시간을 1초로 줄였습니다 (`spring.data.redis.timeout`, `connect-timeout`). 기본값(명령 60초, 연결 10초)이면 Redis 장애 때 X1 응답이 mock-pay의 응답 대기 시간(5초)을 넘겨, 타임아웃으로 결제가 실패하고 망취소가 일어나기 때문입니다.
 
 ### 5.4 서버 간 인증 (F27)
 
