@@ -132,7 +132,7 @@ X1 요청 본문: `transactionId`, `fintechUseNum`, `amount`(1~10,000,000), `mer
 | `PaymentLinkServiceTest` | 단위 | 13 | L1~L3: 첫 연결, 409 `ALREADY_LINKED`·`FINTECH_NUM_IN_USE`, 해제 후 재연결 시 기존 행 재사용, 404 `PAYMENT_LINK_NOT_FOUND`, `isLinked` |
 | `PaymentLinkControllerTest` | 통합 | 8 | L1~L3 HTTP 흐름: 201 / 409 / 400(24자리 아님) / 200 / 204 후 404 / 해제 후 재연결 201 / 다른 사용자가 해제한 번호 연결 201 |
 | `PaymentReceiveServiceTest` | 단위 | 21 | X1·X2 분기 전체, 커밋 실패 시 Redis 결과 미저장, 시각 경계값 (4.2 참고) |
-| `PaymentReceiptStoreTest` | 단위 | 14 | Redis 키 분리(승인/취소), TTL 10분, 결과 저장·복원, Redis 장애 시 예외 없음 |
+| `PaymentReceiptStoreTest` | 단위 | 15 | Redis 키 분리(승인/취소), TTL 10분, 결과 저장·복원, Redis 장애 시 예외 없음 |
 | `ApiKeyAuthFilterTest` | 단위 | 7 | 올바른 키 통과, 헤더 없음·틀림·빈 값·앞부분만 일치 시 401, 외부 API가 아닌 주소는 필터 건너뜀 |
 | `ExternalPaymentIntegrationTest` | 통합 | 13 | mock-pay가 보내는 요청 형식 그대로 X1·X2 호출: `RECORDED`·`DUPLICATE`·`IGNORED_*`·`CANCELED`·`NOT_RECORDED`·400·401 |
 
