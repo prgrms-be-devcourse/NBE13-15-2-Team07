@@ -4,3 +4,4 @@
 
 ## 파트별 문서
 - [인증 · 회원 · 공통(global)](docs/README-auth.md)
+- [결제 연동(payment)](README_payment.md)
