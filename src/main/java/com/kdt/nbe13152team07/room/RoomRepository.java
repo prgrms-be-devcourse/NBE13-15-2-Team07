@@ -27,6 +27,7 @@ import java.util.Optional;
 public interface RoomRepository extends JpaRepository<Room, Long> {
     @Query("select count(r) > 0 from Room r join r.excludedCategoryIds c where c = :categoryId")
     boolean existsByExcludedCategoryId(@Param("categoryId") Long categoryId);
+    @Query("select r.id from Room r where r.status = :status")
     List<Long> findIdsByStatus(RoomStatus status);
     Optional<Room> findByInviteCode(String inviteCode);
 
