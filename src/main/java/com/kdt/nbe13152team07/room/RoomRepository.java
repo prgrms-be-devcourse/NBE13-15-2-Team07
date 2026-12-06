@@ -54,7 +54,7 @@ public interface RoomRepository extends JpaRepository<Room, Long> {
     List<Room> findAllByEndDateLessThanEqualAndStatus(LocalDate date, RoomStatus status);
     //스케줄러: 방 상태가 settling인 방 탐색
     List<Room> findAllByStatus(RoomStatus status);
-    //낙관적 락 추가
+    //비관적 락 추가
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select r from Room r where r.id= :id")
     Optional<Room> findByIdForUpdate(@Param("id") Long id);
