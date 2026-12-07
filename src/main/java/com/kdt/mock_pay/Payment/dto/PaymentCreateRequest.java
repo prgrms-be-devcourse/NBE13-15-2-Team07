@@ -4,6 +4,15 @@ import jakarta.validation.constraints.*;
 
 import java.time.OffsetDateTime;
 
+/**
+ * M2 결제 생성 요청 본문. 컨트롤러의 {@code @Valid}가 규칙을 검사하고,
+ * 어기면 400 VALIDATION_ERROR (fieldErrors에 필드별 문구).
+ *
+ * @param amount               결제 금액 (1원 ~ 1,000만 원)
+ * @param merchantName         가맹점명 (100자 이하)
+ * @param merchantCategoryCode 업종코드 (숫자 4자리)
+ * @param paidAt               결제 시각 (+09:00 같은 오프셋 포함 ISO 형식)
+ */
 public record PaymentCreateRequest(
 
         @NotNull(message = "결제 금액을 입력해 주세요.")

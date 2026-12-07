@@ -7,6 +7,9 @@ import java.util.Map;
 /**
  * API 오류가 발생했을 때 클라이언트에 내려주는 공통 응답 본문.
  *
+ * <p>흐름: 예외 발생 → {@link GlobalExceptionHandler}가 {@link ErrorCode}로 이 객체를 만듦
+ * → Jackson이 JSON으로 변환해 응답 본문에 담는다. (모든 오류 응답의 모양이 똑같아진다)
+ *
  * <p>예시:
  * <pre>
  * {
@@ -45,4 +48,3 @@ public record ErrorResponse(
     }
 
 }
-

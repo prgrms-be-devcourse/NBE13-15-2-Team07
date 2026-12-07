@@ -12,16 +12,26 @@ import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDateTime;
 
+/**
+ * 결제 엔티티 (테이블 {@code mock_payment}).
+ *
+ * <p>결제 한 건의 정보와 "현재 상태"를 들고 있다. 상태를 바꾸는 메서드(approve·fail·reject·cancel)는
+ * 바꾸기 전에 현재 상태를 확인해서, 허용되지 않은 전이(예: 이미 거절된 결제 승인)는
+ * 409 INVALID_PAYMENT_STATUS 예외로 막는다. 즉 상태 규칙을 엔티티가 스스로 지킨다.
+ *
+ * <p>상태 전이는 {@link PaymentStatus} 주석 참고. 서비스(PaymentService)가 호출 순서를 조율한다.
+ */
 @Entity
 @Table(name = "mock_payment")
 @Getter
-@NoArgsConstructor(access = AccessLevel.PROTECTED)
+@NoArgsConstructor(access = AccessLevel.PROTECTED) // JPA 전용 기본 생성자 (외부에서는 create()로만 생성)
 public class Payment {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    /** 거래 ID (tx_yyyyMMdd_XXXXXXXX). 외부(API·우리 서버)에서 결제를 가리키는 값이라 중복 불가 */
     @Column(nullable = false, length = 64, unique = true)
     private String transactionId;
 
@@ -39,6 +49,7 @@ public class Payment {
     @Column(nullable = false, length = 4)
     private String merchantCategoryCode;
 
+    /** 결제가 일어난 시각 (요청에서 받은 값. 승인 시각과 다름) */
     @Column(nullable = false)
     private LocalDateTime paidAt;
 
@@ -47,16 +58,19 @@ public class Payment {
     @Column(nullable = false, length = 20)
     private PaymentStatus status;
 
+    /** REJECTED일 때만 값이 있음 */
     @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(length = 30)
     private RejectReason rejectReason;
 
+    /** FAILED일 때만 값이 있음 */
     @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(length = 30)
     private FailureReason failureReason;
 
+    // 상태별 시각 : 해당 상태가 되었을 때만 채워진다
     private LocalDateTime approvedAt;
     private LocalDateTime rejectedAt;
     private LocalDateTime canceledAt;
@@ -126,9 +140,11 @@ public class Payment {
         }
     }
 
+    /** 승인 대기 상태인가 (승인·거절 가능 여부 확인용) */
     public boolean isPending() {
         return this.status == PaymentStatus.PENDING;
     }
 
+    /** 승인 완료 상태인가 (취소 가능 여부 확인용) */
     public boolean isApproved() { return this.status == PaymentStatus.APPROVED; }
 }

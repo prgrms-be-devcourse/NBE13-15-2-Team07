@@ -4,6 +4,18 @@ import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 
+/**
+ * API가 돌려줄 수 있는 오류 목록. 각 항목은 "HTTP 상태 + 사용자 문구"를 한 쌍으로 가진다.
+ *
+ * <p>쓰는 곳:
+ * <ul>
+ *   <li>{@link BusinessException} : 서비스 계층에서 어떤 오류인지 알려 줄 때</li>
+ *   <li>{@link GlobalExceptionHandler} : 예외를 HTTP 응답으로 바꿀 때 상태 코드를 꺼내 씀</li>
+ *   <li>{@link ErrorResponse} : 응답 JSON의 {@code code}(항목 이름)·{@code message}(문구)</li>
+ * </ul>
+ *
+ * <p>"[명세 외]"는 API 명세에는 없지만 서버가 안전하게 응답하려고 추가한 항목이다.
+ */
 @Getter
 @RequiredArgsConstructor
 public enum ErrorCode {
@@ -28,6 +40,8 @@ public enum ErrorCode {
     //502 : M5에서 우리 서버로 취소(X2) 전달 실패 -> 결제는 승인 상태 유지
     CANCEL_NOT_DELIVERED(HttpStatus.BAD_GATEWAY, "가맹점에 취소를 전달하지 못해 승인 상태를 유지합니다.");
 
+    /** 응답에 쓸 HTTP 상태 코드 */
     private final HttpStatus status;
+    /** 응답에 담을 사용자용 문구 */
     private final String message;
 }
